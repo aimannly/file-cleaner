@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -12,7 +13,8 @@ from textual.widgets import Button, Checkbox, Input, Static
 
 from filecleaner.engine import Environment
 from filecleaner.models import Outcome, RunMode
-from filecleaner.restore import RestorePointProvider
+from filecleaner.restore import RestorePointProvider, RestorePointResult
+from filecleaner.ui import run as run_module
 from filecleaner.ui.app import FileCleanerApp
 from filecleaner.ui.dialogs import (
     ActiveConfirmScreen,
@@ -21,9 +23,26 @@ from filecleaner.ui.dialogs import (
 )
 from filecleaner.ui.main import MainScreen
 from filecleaner.ui.run import RunScreen
+from filecleaner.ui.spinner import SPINNER_FRAMES, Spinner
 from tests.support import FakeRestorePoints, FakeServices, FakeSystem
 
 Scenario = Callable[[FileCleanerApp, Pilot], Awaitable[None]]
+
+
+class BlockingRestorePoints:
+    """Restore provider that waits until the test releases it."""
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.calls = 0
+
+    def create(self) -> RestorePointResult:
+        self.calls += 1
+        self.started.set()
+        if not self.release.wait(timeout=5):
+            return RestorePointResult(False, "timed out")
+        return RestorePointResult(True, "restore point created")
 
 
 async def _run_app(
@@ -43,6 +62,7 @@ async def _run_app(
         restore_points=restore_points or FakeRestorePoints(),
     )
     async with app.run_test(size=(100, 30)) as pilot:
+        app.animation_level = "full"
         await pilot.pause()
         await scenario(app, pilot)
 
@@ -339,3 +359,124 @@ def test_real_run_without_selection_stays_on_main(tmp_path: Path) -> None:
         assert isinstance(app.screen, MainScreen)
 
     asyncio.run(_run_app(tmp_path, scenario))
+
+
+def test_loading_indicator_hidden_on_summary(tmp_path: Path) -> None:
+    async def scenario(app: FileCleanerApp, pilot: Pilot) -> None:
+        _add_selection(app, "flush_dns")
+        run = await _open_run(app, pilot, "d")
+        spinner = run.query_one("#run-spinner", Spinner)
+        assert not run.query_one("#run-activity").display
+        assert not spinner.running
+        assert _plain(spinner) == SPINNER_FRAMES[0]
+
+    asyncio.run(_run_app(tmp_path, scenario))
+
+
+def test_loading_indicator_shown_during_restore(tmp_path: Path) -> None:
+    restore = BlockingRestorePoints()
+
+    async def scenario(app: FileCleanerApp, pilot: Pilot) -> None:
+        _add_selection(app, "flush_dns")
+        run = await _start_run(app, pilot, "r")
+        await _confirm_active(app, pilot)
+        for _ in range(200):
+            if restore.started.is_set():
+                break
+            await pilot.pause()
+            await asyncio.sleep(0.01)
+        assert restore.started.is_set()
+        assert run.phase == "restore"
+        activity = run.query_one("#run-activity")
+        spinner = run.query_one("#run-spinner", Spinner)
+        assert activity.display
+        assert spinner.running
+        for _ in range(30):
+            if _plain(spinner) != SPINNER_FRAMES[0]:
+                break
+            await pilot.pause()
+            await asyncio.sleep(0.01)
+        assert _plain(spinner) in SPINNER_FRAMES[1:]
+        restore.release.set()
+        for _ in range(300):
+            if run.phase == "done":
+                break
+            await pilot.pause()
+            await asyncio.sleep(0.01)
+        assert run.phase == "done"
+        await pilot.pause()
+        assert not activity.display
+        assert not spinner.running
+        assert _plain(spinner) == SPINNER_FRAMES[0]
+
+    asyncio.run(_run_app(tmp_path, scenario, restore_points=restore))
+
+
+def test_loading_indicator_shown_during_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = threading.Event()
+    release = threading.Event()
+    real_run_plan = run_module.run_plan
+
+    def blocking_run_plan(*args: object, **kwargs: object):
+        started.set()
+        if not release.wait(timeout=5):
+            raise RuntimeError("timed out")
+        return real_run_plan(*args, **kwargs)
+
+    monkeypatch.setattr("filecleaner.ui.run.run_plan", blocking_run_plan)
+
+    async def scenario(app: FileCleanerApp, pilot: Pilot) -> None:
+        _add_selection(app, "flush_dns")
+        run = await _start_run(app, pilot, "d")
+        for _ in range(200):
+            if started.is_set():
+                break
+            await pilot.pause()
+            await asyncio.sleep(0.01)
+        assert started.is_set()
+        assert run.phase == "running"
+        activity = run.query_one("#run-activity")
+        spinner = run.query_one("#run-spinner", Spinner)
+        assert activity.display
+        assert spinner.running
+        for _ in range(30):
+            if _plain(spinner) != SPINNER_FRAMES[0]:
+                break
+            await pilot.pause()
+            await asyncio.sleep(0.01)
+        assert _plain(spinner) in SPINNER_FRAMES[1:]
+        release.set()
+        await _settle(app, pilot)
+        assert run.phase == "done"
+        assert not activity.display
+        assert not spinner.running
+
+    asyncio.run(_run_app(tmp_path, scenario))
+
+
+def test_spinner_stops_while_restore_failure_modal_is_open(tmp_path: Path) -> None:
+    restore = FakeRestorePoints(fail=True, message="Access denied")
+
+    async def scenario(app: FileCleanerApp, pilot: Pilot) -> None:
+        _add_selection(app, "flush_dns")
+        run = await _start_run(app, pilot, "r")
+        await _confirm_active(app, pilot)
+        await _settle(app, pilot)
+
+        assert isinstance(app.screen, RestoreFailedScreen)
+        spinner = run.query_one("#run-spinner", Spinner)
+        assert not spinner.running
+        await asyncio.sleep(0.35)
+        await pilot.pause()
+        assert _plain(spinner) == SPINNER_FRAMES[0]
+
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.screen is run
+        assert run.phase == "summary"
+        assert not run.query_one("#run-activity").display
+        assert not spinner.running
+
+    asyncio.run(_run_app(tmp_path, scenario, restore_points=restore))

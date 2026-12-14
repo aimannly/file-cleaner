@@ -31,6 +31,7 @@ from .dialogs import (
     AdvancedConsentScreen,
     RestoreFailedScreen,
 )
+from .spinner import Spinner
 
 _MAX_SUMMARY_OPTIONS = 20
 _MAX_FAILED_OPTIONS = 5
@@ -86,7 +87,9 @@ class RunScreen(Screen[None]):
         yield Static("", id="run-subtitle")
         with VerticalScroll(id="run-body"):
             yield Static("", id="run-summary")
-            yield Static("", id="run-status")
+            with Horizontal(id="run-activity"):
+                yield Spinner(id="run-spinner")
+                yield Static("", id="run-status")
             yield ProgressBar(total=None, show_eta=False, id="run-progress")
             yield Static("", id="run-log")
         with Horizontal(id="run-actions"):
@@ -155,7 +158,8 @@ class RunScreen(Screen[None]):
             close.focus()
 
     def _hide_run_widgets(self) -> None:
-        self.query_one("#run-status", Static).display = False
+        self.query_one("#run-activity").display = False
+        self.query_one("#run-spinner", Spinner).stop()
         self.query_one("#run-progress", ProgressBar).display = False
         self.query_one("#run-log", Static).display = False
 
@@ -279,7 +283,9 @@ class RunScreen(Screen[None]):
         summary = self.query_one("#run-summary", Static)
         summary.display = False
         status = self.query_one("#run-status", Static)
-        status.display = True
+        activity = self.query_one("#run-activity")
+        activity.display = True
+        self.query_one("#run-spinner", Spinner).start()
         progress = self.query_one("#run-progress", ProgressBar)
         progress.display = True
         log = self.query_one("#run-log", Static)
@@ -365,6 +371,7 @@ class RunScreen(Screen[None]):
         if result.ok:
             self._start_cleanup()
             return
+        self.query_one("#run-spinner", Spinner).stop()
         self.app.push_screen(
             RestoreFailedScreen(self.app.language, result.message),
             self._after_restore_failure,
