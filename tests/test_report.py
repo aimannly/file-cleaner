@@ -196,3 +196,85 @@ def test_report_counts_and_totals() -> None:
     assert report.items == 15
     assert report.bytes == 6144
     assert report.duration_seconds == 2.0
+
+
+def test_render_html_is_standalone_and_escaped() -> None:
+    from filecleaner.disk import DiskSpace
+    from filecleaner.report import render_html
+
+    report = RunReport(
+        mode=RunMode.REAL,
+        started_at=START,
+        finished_at=END,
+        options=(
+            OptionResult(
+                "user_temp",
+                (
+                    TargetResult(
+                        "user_temp",
+                        "C:\\Temp<script>alert(1)</script>",
+                        Outcome.OK,
+                        items=2,
+                        bytes=2048,
+                        warnings=("warn & <b>",),
+                        errors=("err <i>",),
+                    ),
+                ),
+            ),
+        ),
+        warnings=("global <warn>",),
+        disk_before=DiskSpace(1000, 400, 600, "C:"),
+        disk_after=DiskSpace(1000, 500, 500, "C:"),
+    )
+
+    html_text = render_html(report, "en")
+
+    assert html_text.startswith("<!DOCTYPE html>")
+    assert "<style>" in html_text
+    assert "<script>" not in html_text
+    assert "&lt;script&gt;" in html_text
+    assert "&lt;warn&gt;" in html_text
+    assert "&lt;b&gt;" in html_text
+    assert "global &lt;warn&gt;" in html_text
+    assert "Disk before" in html_text
+    assert "Disk after" in html_text
+    assert "Free space change" in html_text
+    assert "+100 B" in html_text
+    assert "TARGET DETAILS" in html_text
+
+
+def test_render_text_and_json_include_disk_snapshots() -> None:
+    from filecleaner.disk import DiskSpace
+    from filecleaner.report import format_delta_bytes
+
+    report = make_report(RunMode.REAL)
+    report = RunReport(
+        mode=report.mode,
+        started_at=report.started_at,
+        finished_at=report.finished_at,
+        options=report.options,
+        disk_before=DiskSpace(10 * 1024**3, 4 * 1024**3, 6 * 1024**3, "C:"),
+        disk_after=DiskSpace(10 * 1024**3, 5 * 1024**3, 5 * 1024**3, "C:"),
+    )
+
+    text = render_text(report, "en")
+    assert "Disk before : C: 4.0 GB free of 10.0 GB" in text
+    assert "Disk after : C: 5.0 GB free of 10.0 GB" in text
+    assert "Free space change : +1.0 GB (C:)" in text
+
+    payload = json.loads(render_json(report))
+    assert payload["disk"]["before"]["drive"] == "C:"
+    assert payload["disk"]["free_delta"] == 1024**3
+
+    assert format_delta_bytes(0) == "0 B"
+    assert format_delta_bytes(-2048) == "-2.0 KB"
+    assert format_delta_bytes(2048) == "+2.0 KB"
+
+
+def test_write_report_supports_html(tmp_path: Path) -> None:
+    from filecleaner.report import render_html
+
+    paths = write_report(make_report(), tmp_path, "id", formats=("html",))
+    assert [path.suffix for path in paths] == [".html"]
+    content = paths[0].read_text(encoding="utf-8")
+    assert content == render_html(make_report(), "id")

@@ -4,13 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "file-cleaner"
-version = "1.0.0"
+version = "1.1.0"
 description = "Windows junk file cleaner with a Textual terminal UI"
 requires-python = ">=3.12"
 dependencies = ["textual>=8.2.8,<9"]
 
 [project.optional-dependencies]
 dev = ["pytest>=9.2.0"]
+
+[project.scripts]
+file-cleaner = "filecleaner.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["filecleaner*"]

@@ -12,6 +12,8 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Mapping
 
+from .disk import DiskSpace
+
 
 class Safety(str, Enum):
     """Risk level shown next to an option.
@@ -251,6 +253,8 @@ class RunReport:
     finished_at: datetime
     options: tuple[OptionResult, ...]
     warnings: tuple[str, ...] = ()
+    disk_before: DiskSpace | None = None
+    disk_after: DiskSpace | None = None
 
     @property
     def duration_seconds(self) -> float:

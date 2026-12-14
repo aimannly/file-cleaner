@@ -1,10 +1,8 @@
 """Launch the File Cleaner Textual interface."""
 
-from filecleaner.ui import FileCleanerApp
+from filecleaner.__main__ import main
 
-
-def main() -> None:
-    FileCleanerApp().run()
+__all__ = ["main"]
 
 
 if __name__ == "__main__":

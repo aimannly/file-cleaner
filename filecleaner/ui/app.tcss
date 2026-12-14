@@ -422,6 +422,130 @@ TooSmallScreen {
     background: $background;
 }
 
+HelpScreen,
+ProfilesScreen {
+    align: center middle;
+    background: $background 80%;
+}
+
+#help-dialog,
+#profiles-dialog {
+    width: 64;
+    max-width: 92%;
+    height: 90%;
+    max-height: 30;
+    min-height: 14;
+    border: thick $primary;
+    background: $surface;
+    padding: 1 2;
+}
+
+#help-title,
+#profiles-title {
+    height: 1;
+    color: $primary;
+    text-style: bold;
+}
+
+#help-subtitle,
+#profiles-subtitle,
+#profiles-hint {
+    height: auto;
+    color: $text-muted;
+    margin-bottom: 1;
+}
+
+#help-body {
+    height: 1fr;
+    padding-right: 1;
+}
+
+.help-section {
+    height: auto;
+    margin-top: 1;
+    color: $primary;
+    text-style: bold;
+}
+
+.help-row {
+    height: auto;
+    layout: horizontal;
+}
+
+.help-keys {
+    width: 16;
+    height: auto;
+    text-style: bold;
+}
+
+.help-desc {
+    width: 1fr;
+    height: auto;
+    color: $text-muted;
+}
+
+#help-hint {
+    height: 1;
+    color: $text-muted;
+}
+
+#profiles-list {
+    height: 1fr;
+    min-height: 4;
+    background: transparent;
+}
+
+#profiles-empty {
+    height: auto;
+    color: $text-muted;
+}
+
+#profiles-hint {
+    height: 1;
+    margin-top: 1;
+    margin-bottom: 0;
+}
+
+#profile-name-title {
+    height: 1;
+    color: $primary;
+    text-style: bold;
+}
+
+#profile-name-prompt {
+    height: auto;
+    color: $text-muted;
+    margin-top: 1;
+}
+
+#profile-name-input {
+    margin-top: 1;
+}
+
+#profile-name-error {
+    height: auto;
+    min-height: 1;
+    color: $error;
+}
+
+HelpScreen.-normal #help-subtitle,
+HelpScreen.-normal #help-hint {
+    display: none;
+}
+
+HelpScreen.-normal .help-section {
+    margin-top: 0;
+}
+
+ProfilesScreen.-normal #profiles-subtitle,
+ProfilesScreen.-normal #profiles-hint {
+    display: none;
+}
+
+RunScreen.-normal #run-actions Button {
+    min-width: 12;
+}
+
 #too-small-panel {
     width: 52;
     max-width: 90%;

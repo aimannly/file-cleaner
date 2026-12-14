@@ -150,7 +150,7 @@ def test_dry_run_shows_summary_and_writes_reports(tmp_path: Path) -> None:
         assert "Restore point dilewati" in result
 
         files = tuple(report_dir.iterdir())
-        assert {path.suffix for path in files} == {".txt", ".json"}
+        assert {path.suffix for path in files} == {".txt", ".json", ".csv", ".html"}
         payload = json.loads(
             next(path for path in files if path.suffix == ".json").read_text(
                 encoding="utf-8"

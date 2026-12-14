@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import replace
 from pathlib import Path
 
@@ -14,7 +15,8 @@ from textual.screen import Screen
 from textual.widgets import Button, Header, ProgressBar, Static
 
 from ..catalog import get_option
-from ..engine import Environment, ProgressEvent, run_plan
+from ..disk import DiskSpace, drive_label, drive_root, system_drive_root
+from ..engine import Environment, ProgressEvent, estimate_plan, run_plan
 from ..i18n import option_text, t
 from ..models import (
     CUSTOM_FOLDER_ID,
@@ -24,19 +26,21 @@ from ..models import (
     RunReport,
     Safety,
 )
-from ..report import format_bytes, write_report
+from ..report import describe_disk, format_bytes, format_delta_bytes, write_report
 from ..restore import RestorePointProvider, RestorePointResult
 from .dialogs import (
     ActiveConfirmScreen,
     AdvancedConsentScreen,
     RestoreFailedScreen,
 )
+from .help import HelpScreen
 from .spinner import Spinner
 
 _MAX_SUMMARY_OPTIONS = 20
 _MAX_FAILED_OPTIONS = 5
 _MAX_LOG_LINES = 6
-_REPORT_FORMATS = ("txt", "json")
+_MAX_TOP_ESTIMATES = 5
+_REPORT_FORMATS = ("txt", "csv", "json", "html")
 _SAFETY_STYLES = {
     Safety.VERY_SAFE: "bold green",
     Safety.SAFE: "yellow",
@@ -45,9 +49,14 @@ _SAFETY_STYLES = {
 
 
 class RunScreen(Screen[None]):
-    """One screen that moves through summary, restore, run, and result."""
+    """One screen that moves through summary, scan, restore, run, and result."""
 
-    BINDINGS = [Binding("escape", "back", "Back", show=False)]
+    BINDINGS = [
+        Binding("escape", "back", "Back", show=False),
+        Binding("s", "scan", "Scan size", show=False),
+        Binding("o", "open_reports", "Open reports", show=False),
+        Binding("?", "help", "Help", show=False),
+    ]
 
     def __init__(
         self,
@@ -56,6 +65,8 @@ class RunScreen(Screen[None]):
         environment: Environment,
         restore_points: RestorePointProvider,
         report_dir: Path,
+        open_folder=None,
+        disk_provider=None,
     ) -> None:
         super().__init__()
         self.plan = plan
@@ -63,6 +74,8 @@ class RunScreen(Screen[None]):
         self.environment = environment
         self.restore_points = restore_points
         self.report_dir = report_dir
+        self.open_folder = open_folder
+        self.disk_provider = disk_provider
         self.phase = "summary"
         self.advanced_ids = tuple(
             option_id
@@ -70,16 +83,21 @@ class RunScreen(Screen[None]):
             if get_option(option_id).safety is Safety.ADVANCED
         )
         self.report: RunReport | None = None
+        self.estimate: RunReport | None = None
         self.report_paths: tuple[Path, ...] = ()
         self.report_error: str | None = None
+        self.open_error: str | None = None
         self.restore_result: RestorePointResult | None = None
         self.error: str | None = None
+        self.disk_before: DiskSpace | None = None
+        self.disk_error: str | None = None
+        self._drive_spaces: dict[str, DiskSpace] = {}
         self._completed_labels: list[str] = []
         self._total = len(plan.option_ids) + (1 if plan.custom_folders else 0)
 
     @property
     def blocks_exit(self) -> bool:
-        return self.phase in ("restore", "running")
+        return self.phase in ("scan", "restore", "running")
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -93,7 +111,9 @@ class RunScreen(Screen[None]):
             yield ProgressBar(total=None, show_eta=False, id="run-progress")
             yield Static("", id="run-log")
         with Horizontal(id="run-actions"):
+            yield Button("", id="run-scan", variant="default")
             yield Button("", id="run-start", variant="primary")
+            yield Button("", id="run-open", variant="default")
             yield Button("", id="run-close")
         yield Static("", id="run-hint")
 
@@ -109,17 +129,84 @@ class RunScreen(Screen[None]):
         )
         return name
 
+    def _refresh_disk(self) -> None:
+        """Snapshot the system drive plus every custom-folder drive."""
+        self._drive_spaces = {}
+        self.disk_before = None
+        self.disk_error = None
+        provider = self.disk_provider
+        if provider is None:
+            provider = self.app.disk_provider
+        system_root = system_drive_root()
+        try:
+            self.disk_before = provider(system_root)
+        except OSError as exc:
+            self.disk_error = str(exc) or exc.__class__.__name__
+        roots: list[str] = []
+        for folder in self.plan.custom_folders:
+            root = drive_root(folder)
+            if root is None or os.path.normcase(root) == os.path.normcase(system_root):
+                continue
+            if root not in roots:
+                roots.append(root)
+        for root in roots:
+            try:
+                space = provider(root)
+            except OSError as exc:
+                self.disk_error = self.disk_error or (
+                    str(exc) or exc.__class__.__name__
+                )
+                continue
+            self._drive_spaces[drive_label(root)] = space
+
+    def _disk_lines(self, *, show_delta: bool) -> list[Text]:
+        language = self.app.language
+        lines: list[Text] = []
+        if self.disk_before is not None:
+            line = Text()
+            line.append(f"{t(language, 'disk_before')}: ", style="bold")
+            line.append(describe_disk(self.disk_before, language))
+            lines.append(line)
+        for label, space in self._drive_spaces.items():
+            line = Text()
+            line.append(f"{label} ", style="bold")
+            line.append(describe_disk(space, language, label))
+            lines.append(line)
+        if self.disk_error is not None:
+            lines.append(
+                Text(
+                    t(language, "disk_unavailable_fmt", self.disk_error),
+                    style="yellow",
+                )
+            )
+        if show_delta and self.report is not None:
+            before, after = self.report.disk_before, self.report.disk_after
+            if before is not None and after is not None:
+                delta = after.free - before.free
+                line = Text()
+                line.append(f"{t(language, 'disk_delta')}: ", style="bold")
+                style = "bold green" if delta > 0 else "bold"
+                line.append(format_delta_bytes(delta), style=style)
+                line.append(f" ({after.drive})", style="dim")
+                lines.append(line)
+        return lines
+
     def _set_phase(self, phase: str) -> None:
         self.phase = phase
         self._sync_actions()
 
     def _sync_actions(self) -> None:
         language = self.app.language
+        scan = self.query_one("#run-scan", Button)
         start = self.query_one("#run-start", Button)
         close = self.query_one("#run-close", Button)
+        open_reports = self.query_one("#run-open", Button)
         hint = self.query_one("#run-hint", Static)
 
         if self.phase == "summary":
+            scan.display = True
+            scan.disabled = False
+            scan.label = t(language, "run_scan")
             start.display = True
             start.disabled = False
             start.label = t(
@@ -128,30 +215,44 @@ class RunScreen(Screen[None]):
                 if self.mode is RunMode.DRY
                 else "run_start_active",
             )
+            open_reports.display = False
             close.display = True
             close.disabled = False
             close.label = t(language, "cancel")
             hint.update(
                 Text(
-                    f"{t(language, 'enter_run')}  ·  {t(language, 'esc_cancel')}",
+                    f"{t(language, 'enter_run')}  ·  "
+                    f"{t(language, 'esc_cancel')}  ·  "
+                    f"S {t(language, 'hint_scan')}",
                     style="dim",
                 )
             )
             start.focus()
-        elif self.phase in ("restore", "running"):
+        elif self.phase in ("restore", "running", "scan"):
+            scan.display = False
             start.display = False
+            open_reports.display = False
             close.display = False
             hint.update(Text(t(language, "exec_wait"), style="dim"))
             self.set_focus(None)
         else:
+            scan.display = False
             start.display = False
+            open_reports.display = self.phase == "done"
+            open_reports.disabled = False
+            open_reports.label = t(language, "run_open")
             close.display = True
             close.disabled = False
             close.label = t(language, "back")
             hint.update(
                 Text(
                     f"{t(language, 'enter_continue')}  ·  "
-                    f"{t(language, 'esc_back')}",
+                    f"{t(language, 'esc_back')}"
+                    + (
+                        f"  ·  O {t(language, 'hint_open_reports')}"
+                        if self.phase == "done"
+                        else ""
+                    ),
                     style="dim",
                 )
             )
@@ -166,6 +267,7 @@ class RunScreen(Screen[None]):
     def _show_summary(self) -> None:
         language = self.app.language
         self._set_phase("summary")
+        self._refresh_disk()
         self.query_one("#run-title", Static).update(
             Text(t(language, "run_title"), style="bold")
         )
@@ -215,6 +317,13 @@ class RunScreen(Screen[None]):
         body.append(
             t(language, "run_report_folder_fmt", str(self.report_dir))
         )
+        body.append("\n")
+        for line in self._disk_lines(show_delta=False):
+            body.append_text(line)
+            body.append("\n")
+        if self.estimate is not None:
+            body.append("\n")
+            body.append_text(self._estimate_text())
         body.append("\n\n")
         body.append(t(language, "run_selected_title"), style="bold")
         body.append("\n")
@@ -278,6 +387,66 @@ class RunScreen(Screen[None]):
             )
         return body
 
+    def _estimate_text(self) -> Text:
+        language = self.app.language
+        estimate = self.estimate
+        body = Text()
+        body.append(t(language, "run_estimate_title"), style="bold")
+        body.append("\n")
+        if estimate is None:
+            return body
+        if estimate.bytes == 0 and not estimate.options:
+            body.append(t(language, "run_estimate_none"))
+            return body
+        body.append(
+            t(
+                language,
+                "run_estimate_fmt",
+                format_bytes(estimate.bytes),
+                estimate.items,
+            ),
+            style="bold green" if estimate.bytes else "bold",
+        )
+        body.append("\n")
+        ranked = sorted(
+            (option for option in estimate.options if option.bytes > 0),
+            key=lambda option: option.bytes,
+            reverse=True,
+        )
+        if ranked:
+            body.append(t(language, "run_estimate_top") + "\n")
+            for option in ranked[:_MAX_TOP_ESTIMATES]:
+                body.append("  - ", style="dim")
+                body.append(self._option_name(option.option_id))
+                body.append(f"  {format_bytes(option.bytes)}")
+                if option.failed:
+                    body.append(
+                        f"  [{t(language, 'exec_fail_fmt', option.failed)}]",
+                        style="red",
+                    )
+                body.append("\n")
+        failed = [
+            option for option in estimate.options if option.outcome is Outcome.FAILED
+        ]
+        if failed:
+            body.append(
+                t(language, "run_estimate_failed_fmt", len(failed)),
+                style="bold red",
+            )
+            body.append("\n")
+            for option in failed[:_MAX_FAILED_OPTIONS]:
+                label = self._option_name(option.option_id)
+                detail = (
+                    option.errors[0]
+                    if option.errors
+                    else option.outcome.value
+                )
+                body.append(f"  - {label}: {detail}\n", style="red")
+        if estimate.bytes == 0 and estimate.items == 0:
+            body.append(t(language, "run_estimate_none") + "\n")
+        body.append(t(language, "run_estimate_hint"), style="dim")
+        return body
+
     def _prepare_running_ui(self) -> None:
         language = self.app.language
         summary = self.query_one("#run-summary", Static)
@@ -300,6 +469,15 @@ class RunScreen(Screen[None]):
                 Text(t(language, "exec_wait"), style="dim")
             )
             status.update(Text(t(language, "exec_restore_wait")))
+            progress.update(total=None, progress=0)
+        elif self.phase == "scan":
+            self.query_one("#run-title", Static).update(
+                Text(t(language, "exec_scan_title"), style="bold")
+            )
+            self.query_one("#run-subtitle", Static).update(
+                Text(t(language, "exec_wait"), style="dim")
+            )
+            status.update(Text(t(language, "exec_scan_wait")))
             progress.update(total=None, progress=0)
         else:
             self.query_one("#run-title", Static).update(
@@ -395,6 +573,78 @@ class RunScreen(Screen[None]):
         self._completed_labels.clear()
         self._cleanup_worker()
 
+    def _disk_snapshot(self) -> DiskSpace | None:
+        provider = self.disk_provider
+        if provider is None:
+            provider = self.app.disk_provider
+        try:
+            return provider(system_drive_root())
+        except OSError:
+            return None
+
+    def action_scan(self) -> None:
+        if self.phase != "summary":
+            return
+        language = self.app.language
+        if not self.plan.option_ids and not self.plan.custom_folders:
+            self.notify(t(language, "run_no_selection"), severity="warning")
+            return
+        self._set_phase("scan")
+        self._prepare_running_ui()
+        self._completed_labels.clear()
+        self._scan_worker()
+
+    @work(
+        thread=True,
+        exclusive=True,
+        group="fc-run",
+        exit_on_error=False,
+    )
+    def _scan_worker(self) -> None:
+        try:
+            estimate = estimate_plan(
+                self.plan,
+                env=self.environment,
+                on_progress=self._on_progress_thread,
+            )
+        except Exception as exc:  # noqa: BLE001 - surface scan failures honestly
+            self._thread_call(self._scan_failed, str(exc))
+            return
+        self._thread_call(self._scan_finished, estimate)
+
+    def _scan_finished(self, estimate: RunReport) -> None:
+        self.estimate = estimate
+        self._show_summary()
+
+    def _scan_failed(self, message: str) -> None:
+        self.estimate = None
+        self._show_summary()
+        self.notify(
+            t(self.app.language, "run_scan_failed_fmt", message),
+            severity="warning",
+        )
+
+    def action_open_reports(self) -> None:
+        if self.phase != "done":
+            return
+        language = self.app.language
+        open_folder = self.open_folder or self.app.open_folder
+        try:
+            self.report_dir.mkdir(parents=True, exist_ok=True)
+            open_folder(str(self.report_dir))
+        except OSError as exc:
+            self.open_error = str(exc) or exc.__class__.__name__
+            self._render_result()
+            self.notify(
+                t(language, "run_open_failed_fmt", self.open_error),
+                severity="warning",
+            )
+            return
+        self.open_error = None
+
+    def action_help(self) -> None:
+        self.app.push_screen(HelpScreen(self.app.language))
+
     @work(
         thread=True,
         exclusive=True,
@@ -403,11 +653,16 @@ class RunScreen(Screen[None]):
     )
     def _cleanup_worker(self) -> None:
         try:
+            disk_before = self._disk_snapshot()
             report = run_plan(
                 self.plan,
                 self.mode,
                 env=self.environment,
                 on_progress=self._on_progress_thread,
+            )
+            disk_after = self._disk_snapshot()
+            report = replace(
+                report, disk_before=disk_before, disk_after=disk_after
             )
             report = self._with_restore_warning(report)
             paths, error = self._write_reports(report)
@@ -484,6 +739,9 @@ class RunScreen(Screen[None]):
         self.report = report
         self.report_paths = paths
         self.report_error = error
+        self.open_error = None
+        if report.disk_before is not None:
+            self.disk_before = report.disk_before
         self._set_phase("done")
         self._render_result()
 
@@ -561,7 +819,11 @@ class RunScreen(Screen[None]):
             body.append(
                 t(language, "report_freed_fmt", format_bytes(report.bytes))
             )
-        body.append("\n\n")
+        body.append("\n")
+        for line in self._disk_lines(show_delta=True):
+            body.append_text(line)
+            body.append("\n")
+        body.append("\n")
         body.append(t(language, "exec_failed_title"), style="bold red")
         body.append("\n")
 
@@ -598,6 +860,12 @@ class RunScreen(Screen[None]):
                 style="bold red",
             )
             body.append("\n")
+        if self.open_error is not None:
+            body.append(
+                t(language, "run_open_failed_fmt", self.open_error),
+                style="bold red",
+            )
+            body.append("\n")
         return body
 
     def _render_error(self) -> None:
@@ -620,6 +888,10 @@ class RunScreen(Screen[None]):
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "run-start":
             self._request_start()
+        elif event.button.id == "run-scan":
+            self.action_scan()
+        elif event.button.id == "run-open":
+            self.action_open_reports()
         elif event.button.id == "run-close":
             self.action_back()
 

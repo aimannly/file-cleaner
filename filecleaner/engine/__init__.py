@@ -24,7 +24,7 @@ from ..services import ServiceController, default_controller
 from ..system import SystemApi, default_api
 from . import filesystem, system_ops
 
-__all__ = ["Environment", "ProgressEvent", "run_plan"]
+__all__ = ["Environment", "ProgressEvent", "estimate_plan", "run_plan"]
 
 
 @dataclass
@@ -101,3 +101,16 @@ def run_plan(
         finished_at=datetime.now(),
         options=tuple(option_results),
     )
+
+
+def estimate_plan(
+    plan: CleanupPlan,
+    env: Environment | None = None,
+    on_progress: Callable[[ProgressEvent], None] | None = None,
+) -> RunReport:
+    """Read-only size estimate for *plan*.
+
+    Delegates to :func:`run_plan` in :attr:`RunMode.DRY`: nothing is deleted,
+    services are not touched, and no restore point is created.
+    """
+    return run_plan(plan, RunMode.DRY, env=env, on_progress=on_progress)

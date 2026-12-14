@@ -17,9 +17,13 @@ from ..catalog import ALL_OPTIONS, CATEGORIES, PRESETS, get_option, preset_optio
 from ..catalog import safe_option_ids
 from ..i18n import category_title, option_text, t
 from ..models import OperationKind, Option as CatalogOption, RunMode, Safety
+from ..prefs import SelectionProfile
+from ..report import format_bytes
 from ..selection import Selection
 from .choice import Choice, ChoiceScreen
 from .dialogs import ConfirmScreen, CustomFolderInputScreen
+from .help import HelpScreen
+from .profiles import ProfilesScreen
 from .run import RunScreen
 from .theme_picker import ThemePickerScreen
 
@@ -54,8 +58,10 @@ class MainScreen(Screen[None]):
         Binding("t", "theme", "Theme", show=False),
         Binding("a", "custom_add", "Add folder", show=False),
         Binding("delete", "custom_remove", "Remove folder", show=False),
+        Binding("m", "profiles", "Profiles", show=False),
         Binding("d", "dry_run", "Dry-Run", show=False),
         Binding("r", "real_run", "Run", show=False),
+        Binding("?", "help", "Help", show=False),
         Binding("q", "quit", "Quit", show=False),
     ]
 
@@ -65,6 +71,9 @@ class MainScreen(Screen[None]):
         self.custom_folders: list[str] = []
         self.category_id = "cat-1"
         self.visible_ids: tuple[str, ...] = ()
+        self._disk_space = None
+        self._disk_error: str | None = None
+        self._disk_loaded = False
 
     def compose(self) -> ComposeResult:
         language = self.app.language
@@ -89,7 +98,12 @@ class MainScreen(Screen[None]):
         if categories.option_count > 1:
             categories.highlighted = 1
         categories.focus()
+        self._refresh_disk()
         self._update_footer()
+
+    def _refresh_disk(self) -> None:
+        self._disk_space, self._disk_error = self.app.disk_space()
+        self._disk_loaded = True
 
     def _build_categories(self) -> None:
         categories = self.query_one("#categories", OptionList)
@@ -388,6 +402,29 @@ class MainScreen(Screen[None]):
                 option_id, self._render_option(get_option(option_id))
             )
 
+    def _disk_summary(self) -> Text:
+        language = self.app.language
+        line = Text()
+        if self._disk_space is not None:
+            line.append(
+                t(
+                    language,
+                    "disk_footer_fmt",
+                    self._disk_space.drive,
+                    format_bytes(self._disk_space.free),
+                ),
+                style="dim",
+            )
+        else:
+            line.append(t(language, "disk_footer_unavailable"), style="dim")
+            if self._disk_error:
+                line.append("  ", style="dim")
+                line.append(
+                    t(language, "disk_unavailable_fmt", self._disk_error),
+                    style="dim red",
+                )
+        return line
+
     def _update_footer(self) -> None:
         language = self.app.language
         summary = Text()
@@ -408,18 +445,22 @@ class MainScreen(Screen[None]):
                 t(language, "footer_custom_fmt", len(self.custom_folders)),
                 style="bold",
             )
+        summary.append("  ·  ", style="dim")
+        summary.append_text(self._disk_summary())
 
         hints = Text()
         hint_pairs = (
             ("Tab", t(language, "ui_focus")),
             ("Space", t(language, "hint_toggle")),
             ("P", t(language, "toolbar_preset")),
+            ("M", t(language, "hint_profiles")),
             ("L", t(language, "language_label")),
             ("T", t(language, "hint_theme")),
             ("A", t(language, "hint_add_custom")),
             ("Del", t(language, "hint_remove_custom")),
             ("D", t(language, "hint_dry_run")),
             ("R", t(language, "hint_run")),
+            ("?", t(language, "hint_help")),
             ("Q", t(language, "hint_quit")),
         )
         for index, (key, label) in enumerate(hint_pairs):
@@ -654,6 +695,62 @@ class MainScreen(Screen[None]):
         self._refresh_header()
         self._show_current_detail()
         self._update_footer()
+
+    def action_help(self) -> None:
+        self.app.push_screen(HelpScreen(self.app.language))
+
+    def action_profiles(self) -> None:
+        language = self.app.language
+        self.app.push_screen(
+            ProfilesScreen(
+                language=language,
+                profiles=self.app.profiles,
+                current=self._current_profile(),
+                on_save=self._save_profile,
+                on_delete=self.app.delete_profile,
+            ),
+            self._profile_chosen,
+        )
+
+    def _current_profile(self) -> SelectionProfile | None:
+        if not self.selection and not self.custom_folders:
+            return None
+        return SelectionProfile(
+            name="",
+            option_ids=self.selection.selected_ids,
+            custom_folders=tuple(self.custom_folders),
+        )
+
+    def _save_profile(self, name: str) -> SelectionProfile | None:
+        current = self._current_profile()
+        if current is None:
+            self.notify(
+                t(self.app.language, "profile_no_selection"),
+                severity="warning",
+            )
+            return None
+        profile = SelectionProfile(
+            name=name,
+            option_ids=current.option_ids,
+            custom_folders=current.custom_folders,
+        )
+        if not self.app.save_profile(profile):
+            return None
+        return profile
+
+    def _profile_chosen(self, profile: SelectionProfile | None) -> None:
+        if profile is None:
+            return
+        self.selection.replace(profile.option_ids)
+        self.custom_folders = list(profile.custom_folders)
+        self._refresh_category_prompts()
+        self._refresh_visible_options()
+        self._refresh_header()
+        self._show_current_detail()
+        self._update_footer()
+        self.notify(
+            t(self.app.language, "profile_applied_fmt", profile.name)
+        )
 
     def action_dry_run(self) -> None:
         self._open_run(RunMode.DRY)

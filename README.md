@@ -40,10 +40,15 @@ python -m pip install -e ".[dev]"
 
 ```powershell
 python app.py
+# or, after installing the package:
+file-cleaner
+# or:
+python -m filecleaner
 ```
 
-Preferences are stored in `%LOCALAPPDATA%\FileCleaner\prefs.json`. Reports are
-written to `%LOCALAPPDATA%\FileCleaner\reports`.
+Preferences (language, theme, saved selection profiles) are stored in
+`%LOCALAPPDATA%\FileCleaner\prefs.json`. Reports are written to
+`%LOCALAPPDATA%\FileCleaner\reports`.
 
 ## Keys
 
@@ -53,14 +58,29 @@ written to `%LOCALAPPDATA%\FileCleaner\reports`.
 | `Tab` | Switch focus between panes |
 | `Space` / `Enter` | Toggle the highlighted option |
 | `P` | Apply a preset |
+| `M` | Selection profiles (apply, save, delete) |
 | `L` | Switch language (Indonesian / English) |
 | `T` | Choose a theme (live preview) |
 | `A` | Add a custom folder |
 | `Del` | Remove the highlighted custom folder |
 | `D` | Review and start a **Dry-Run** |
 | `R` | Review and start a **real run** |
+| `?` | Help overlay (Esc, ? or Q to close) |
 | `Q` | Quit |
 | `Esc` | Back / cancel |
+
+On the run summary and result screen:
+
+| Key | Action |
+| --- | --- |
+| `S` | Scan size (read-only) before running |
+| `Enter` | Start (or continue after a dialog) |
+| `O` | Open the reports folder (after a completed run) |
+| `?` | Help overlay |
+
+The main-screen footer shows the system drive's free space, and the run summary
+shows the system drive plus any drives that contain custom folders. Results show
+the before/after snapshot and the free-space change.
 
 ## Cleanup flow
 
@@ -77,14 +97,29 @@ Custom folders remove the **contents** of the folder, not the folder itself.
 Paths are validated before they enter the list: absolute paths only, no
 wildcards or `..`, no UNC paths, no protected system/profile folders, and no
 junction/symlink chains. A top-level folder such as `D:\Temp` requires an extra
-acknowledgement. The custom-folder list is intentionally session-only.
+acknowledgement. Custom folders stay in the current session unless you save the
+selection as a profile with `M`; saved profiles re-validate their folders when
+loaded.
+
+## Profiles
+
+Press `M` to manage named selections. A profile stores the selected catalog
+options and the custom-folder list (validated again on load). `Enter` applies the
+highlighted profile, `S` saves the current selection under a name (1-40
+characters; an existing name asks before overwriting), `Del` deletes the
+highlighted profile after confirmation, and `Esc` closes the dialog. Profiles
+are stored in `prefs.json`; invalid entries are dropped with a warning instead
+of breaking startup.
 
 ## Reports
 
-Each completed run writes UTF-8 `.txt` and `.json` reports into the reports
-folder. A report-write failure is shown in the result screen but never hides the
-cleanup results. Failed targets, skipped targets, and restore-point problems are
-recorded honestly instead of being reported as success.
+Each completed run writes UTF-8 `.txt`, `.csv`, `.json`, and `.html` reports
+into the reports folder. The HTML report is standalone with inline CSS and no
+scripts, and every dynamic value is HTML-escaped. Press `O` on the result screen
+to open the reports folder (created if missing). A report-write failure is shown
+in the result screen but never hides the cleanup results. Failed targets,
+skipped targets, and restore-point problems are recorded honestly instead of
+being reported as success.
 
 ## Safety model
 
@@ -114,23 +149,32 @@ failure, not as an empty target.
 ```
 
 The test suite covers catalog fidelity, path validation, engine dry-run/real
-execution with fakes, report formats, preferences, localization, selection
-logic, and headless Textual screens (`App.run_test`).
+execution with fakes, size scans, disk snapshots, report formats (including
+HTML), preferences and profiles, localization, selection logic, and headless
+Textual screens (`App.run_test`).
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the test suite and byte-compile
+check on Windows with Python 3.12 and 3.13 for pushes to `main`, pull requests,
+version tags, and manual dispatch. Pushing a `v*` tag also builds
+`FileCleaner.exe` with PyInstaller and attaches `FileCleaner-windows-x64.zip` to
+the GitHub Release.
 
 ## Project layout
 
 ```
-app.py                  Launcher
+app.py                  Launcher (delegates to filecleaner.__main__:main)
 filecleaner/
+  __main__.py           Console entry point (file-cleaner / python -m filecleaner)
   catalog.py            52 options, 8 categories, presets
   models.py             Plan/report/result dataclasses
+  disk.py               Read-only disk space inspection
   safety.py             Path validation and protected-root checks
-  engine/               Pure-Python execution engine
-  report.py             TXT/CSV/JSON report rendering
+  engine/               Pure-Python execution engine (run_plan, estimate_plan)
+  report.py             TXT/CSV/JSON/HTML report rendering
   restore.py            Restore point provider (PowerShell-backed on Windows)
-  prefs.py              JSON preferences
+  prefs.py              JSON preferences and selection profiles
   i18n.py               Indonesian/English strings and catalog text
-  ui/                   Textual screens, dialogs, theme mapping, TCSS
+  ui/                   Textual screens, dialogs, help, profiles, theme, TCSS
 tests/                  Pytest suite (fixtures and fakes only)
 legacy/                 Frozen PowerShell/WPF reference; not executed
 ```
@@ -143,6 +187,7 @@ legacy/                 Frozen PowerShell/WPF reference; not executed
   Administrator rights. Failure is surfaced and requires acknowledgement before
   continuing.
 - Some system cleanup options require an elevated terminal.
-- No packaged executable yet; run from a Python environment with `python app.py`.
+- The packaged `FileCleaner.exe` is built on `windows-latest` for each `v*` tag
+  and attached to the GitHub Release; there is no local build script.
 - The `legacy/` folder is reference material only. Its scripts are not run by
   this application.

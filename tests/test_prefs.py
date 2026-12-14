@@ -140,3 +140,92 @@ def test_default_path_uses_localappdata(tmp_path: Path, monkeypatch: pytest.Monk
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     assert preferences_path() == tmp_path / "FileCleaner" / "prefs.json"
     assert reports_dir() == tmp_path / "FileCleaner" / "reports"
+
+
+def test_profiles_round_trip_with_folders(tmp_path: Path) -> None:
+    from filecleaner.prefs import SelectionProfile
+
+    folder = tmp_path / "cache"
+    folder.mkdir()
+    path = tmp_path / "prefs.json"
+    prefs = Preferences(
+        language="en",
+        theme="nord",
+        profiles=(
+            SelectionProfile(
+                name="Weekly",
+                option_ids=("user_temp", "flush_dns"),
+                custom_folders=(str(folder),),
+            ),
+        ),
+    )
+    save_preferences(prefs, path)
+
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert stored["profiles"] == [
+        {
+            "name": "Weekly",
+            "options": ["user_temp", "flush_dns"],
+            "folders": [str(folder)],
+        }
+    ]
+
+    result = load_preferences(path)
+    assert result.warnings == ()
+    assert result.prefs == prefs
+
+
+def test_profiles_key_is_omitted_when_empty(tmp_path: Path) -> None:
+    path = tmp_path / "prefs.json"
+    save_preferences(Preferences(language="id", theme="opencode"), path)
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert "profiles" not in stored
+
+
+def test_invalid_profiles_are_dropped_with_warnings(tmp_path: Path) -> None:
+    folder = tmp_path / "cache"
+    folder.mkdir()
+    path = tmp_path / "prefs.json"
+    path.write_text(
+        json.dumps(
+            {
+                "language": "en",
+                "theme": "nord",
+                "profiles": [
+                    "not an object",
+                    {"name": "", "options": ["flush_dns"]},
+                    {"name": "x" * 41, "options": ["flush_dns"]},
+                    {"name": "Bad\tName", "options": ["flush_dns"]},
+                    {"name": "Unknown", "options": ["nope"]},
+                    {"name": "Relative", "folders": ["relative\\cache"]},
+                    {"name": "Empty"},
+                    {"name": "Good", "options": ["flush_dns", "flush_dns", "nope"]},
+                    {"name": "good", "options": ["user_temp"]},
+                    {
+                        "name": "Folder",
+                        "options": [],
+                        "folders": [str(folder)],
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = load_preferences(path)
+
+    names = [profile.name for profile in result.prefs.profiles]
+    assert names == ["Good", "Folder"]
+    assert result.prefs.profiles[0].option_ids == ("flush_dns",)
+    assert result.prefs.profiles[1].custom_folders == (str(folder),)
+    assert result.warnings
+
+
+def test_profile_name_validation() -> None:
+    from filecleaner.prefs import validate_profile_name
+
+    assert validate_profile_name("  Daily  ") == "Daily"
+    assert validate_profile_name("") is None
+    assert validate_profile_name("x" * 41) is None
+    assert validate_profile_name("bad\nname") is None
+    assert validate_profile_name("x" * 40) == "x" * 40
