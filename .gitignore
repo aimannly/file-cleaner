@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+
+# Test / tooling caches
+.pytest_cache/
+.testout/
+
+# Local notes (may be kept out of version control at the user's discretion)
+SESSION_CHECKPOINT.md
+AGENT_LEARNINGS.md
+
+# Local editor/agent config that may contain credentials
+opencode.json

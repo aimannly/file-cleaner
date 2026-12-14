@@ -1,0 +1,625 @@
+"""Run summary, execution progress, and result screen."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+from rich.text import Text
+from textual import work
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, VerticalScroll
+from textual.screen import Screen
+from textual.widgets import Button, Header, ProgressBar, Static
+
+from ..catalog import get_option
+from ..engine import Environment, ProgressEvent, run_plan
+from ..i18n import option_text, t
+from ..models import (
+    CUSTOM_FOLDER_ID,
+    CleanupPlan,
+    Outcome,
+    RunMode,
+    RunReport,
+    Safety,
+)
+from ..report import format_bytes, write_report
+from ..restore import RestorePointProvider, RestorePointResult
+from .dialogs import (
+    ActiveConfirmScreen,
+    AdvancedConsentScreen,
+    RestoreFailedScreen,
+)
+
+_MAX_SUMMARY_OPTIONS = 20
+_MAX_FAILED_OPTIONS = 5
+_MAX_LOG_LINES = 6
+_REPORT_FORMATS = ("txt", "json")
+_SAFETY_STYLES = {
+    Safety.VERY_SAFE: "bold green",
+    Safety.SAFE: "yellow",
+    Safety.ADVANCED: "bold red",
+}
+
+
+class RunScreen(Screen[None]):
+    """One screen that moves through summary, restore, run, and result."""
+
+    BINDINGS = [Binding("escape", "back", "Back", show=False)]
+
+    def __init__(
+        self,
+        plan: CleanupPlan,
+        mode: RunMode,
+        environment: Environment,
+        restore_points: RestorePointProvider,
+        report_dir: Path,
+    ) -> None:
+        super().__init__()
+        self.plan = plan
+        self.mode = mode
+        self.environment = environment
+        self.restore_points = restore_points
+        self.report_dir = report_dir
+        self.phase = "summary"
+        self.advanced_ids = tuple(
+            option_id
+            for option_id in plan.option_ids
+            if get_option(option_id).safety is Safety.ADVANCED
+        )
+        self.report: RunReport | None = None
+        self.report_paths: tuple[Path, ...] = ()
+        self.report_error: str | None = None
+        self.restore_result: RestorePointResult | None = None
+        self.error: str | None = None
+        self._completed_labels: list[str] = []
+        self._total = len(plan.option_ids) + (1 if plan.custom_folders else 0)
+
+    @property
+    def blocks_exit(self) -> bool:
+        return self.phase in ("restore", "running")
+
+    def compose(self) -> ComposeResult:
+        yield Header(show_clock=True)
+        yield Static("", id="run-title")
+        yield Static("", id="run-subtitle")
+        with VerticalScroll(id="run-body"):
+            yield Static("", id="run-summary")
+            yield Static("", id="run-status")
+            yield ProgressBar(total=None, show_eta=False, id="run-progress")
+            yield Static("", id="run-log")
+        with Horizontal(id="run-actions"):
+            yield Button("", id="run-start", variant="primary")
+            yield Button("", id="run-close")
+        yield Static("", id="run-hint")
+
+    def on_mount(self) -> None:
+        self._show_summary()
+
+    def _option_name(self, option_id: str) -> str:
+        if option_id == CUSTOM_FOLDER_ID:
+            return t(self.app.language, "menu_custom")
+        option = get_option(option_id)
+        name, _ = option_text(
+            self.app.language, option.id, option.name, option.description
+        )
+        return name
+
+    def _set_phase(self, phase: str) -> None:
+        self.phase = phase
+        self._sync_actions()
+
+    def _sync_actions(self) -> None:
+        language = self.app.language
+        start = self.query_one("#run-start", Button)
+        close = self.query_one("#run-close", Button)
+        hint = self.query_one("#run-hint", Static)
+
+        if self.phase == "summary":
+            start.display = True
+            start.disabled = False
+            start.label = t(
+                language,
+                "run_start_dry"
+                if self.mode is RunMode.DRY
+                else "run_start_active",
+            )
+            close.display = True
+            close.disabled = False
+            close.label = t(language, "cancel")
+            hint.update(
+                Text(
+                    f"{t(language, 'enter_run')}  ·  {t(language, 'esc_cancel')}",
+                    style="dim",
+                )
+            )
+            start.focus()
+        elif self.phase in ("restore", "running"):
+            start.display = False
+            close.display = False
+            hint.update(Text(t(language, "exec_wait"), style="dim"))
+            self.set_focus(None)
+        else:
+            start.display = False
+            close.display = True
+            close.disabled = False
+            close.label = t(language, "back")
+            hint.update(
+                Text(
+                    f"{t(language, 'enter_continue')}  ·  "
+                    f"{t(language, 'esc_back')}",
+                    style="dim",
+                )
+            )
+            close.focus()
+
+    def _hide_run_widgets(self) -> None:
+        self.query_one("#run-status", Static).display = False
+        self.query_one("#run-progress", ProgressBar).display = False
+        self.query_one("#run-log", Static).display = False
+
+    def _show_summary(self) -> None:
+        language = self.app.language
+        self._set_phase("summary")
+        self.query_one("#run-title", Static).update(
+            Text(t(language, "run_title"), style="bold")
+        )
+        self.query_one("#run-subtitle", Static).update(
+            Text(t(language, "run_subtitle"), style="dim")
+        )
+        self._hide_run_widgets()
+        summary = self.query_one("#run-summary", Static)
+        summary.display = True
+        summary.update(self._summary_text())
+
+    def _summary_text(self) -> Text:
+        language = self.app.language
+        body = Text()
+        body.append(t(language, "run_mode") + ": ", style="bold")
+        mode_key = "header_dry" if self.mode is RunMode.DRY else "header_active"
+        mode_style = "bold yellow" if self.mode is RunMode.DRY else "bold red"
+        body.append(t(language, mode_key), style=mode_style)
+        body.append("\n")
+        body.append(t(language, "run_options_fmt", len(self.plan.option_ids)))
+        if self.plan.custom_folders:
+            body.append("  ·  ")
+            body.append(
+                t(
+                    language,
+                    "run_folders_fmt",
+                    len(self.plan.custom_folders),
+                )
+            )
+        body.append("\n")
+        if self.advanced_ids:
+            body.append(
+                t(language, "run_risky_warning_fmt", len(self.advanced_ids)),
+                style="bold red",
+            )
+            body.append("\n")
+        body.append(t(language, "run_restore") + ": ", style="bold")
+        body.append(
+            t(
+                language,
+                "run_restore_dry"
+                if self.mode is RunMode.DRY
+                else "run_restore_active",
+            )
+        )
+        body.append("\n")
+        body.append(
+            t(language, "run_report_folder_fmt", str(self.report_dir))
+        )
+        body.append("\n\n")
+        body.append(t(language, "run_selected_title"), style="bold")
+        body.append("\n")
+
+        if not self.plan.option_ids and not self.plan.custom_folders:
+            body.append(t(language, "run_none"))
+        else:
+            if self.plan.option_ids:
+                shown = self.plan.option_ids[:_MAX_SUMMARY_OPTIONS]
+                for option_id in shown:
+                    option = get_option(option_id)
+                    name, _ = option_text(
+                        language, option.id, option.name, option.description
+                    )
+                    body.append("  - ", style="dim")
+                    body.append(name)
+                    body.append(
+                        f"  [{t(language, option.safety.label_key)}]",
+                        style=_SAFETY_STYLES[option.safety],
+                    )
+                    body.append("\n")
+                remaining = len(self.plan.option_ids) - len(shown)
+                if remaining:
+                    body.append(
+                        t(language, "run_more_fmt", remaining), style="dim"
+                    )
+                    body.append("\n")
+            if self.plan.custom_folders:
+                body.append(t(language, "run_folders_title"), style="bold")
+                body.append("\n")
+                shown_folders = self.plan.custom_folders[
+                    :_MAX_SUMMARY_OPTIONS
+                ]
+                for folder in shown_folders:
+                    body.append("  - ", style="dim")
+                    body.append(folder)
+                    body.append("\n")
+                remaining_folders = (
+                    len(self.plan.custom_folders) - len(shown_folders)
+                )
+                if remaining_folders:
+                    body.append(
+                        t(
+                            language,
+                            "run_more_folders_fmt",
+                            remaining_folders,
+                        ),
+                        style="dim",
+                    )
+                    body.append("\n")
+
+        body.append("\n")
+        if self.mode is RunMode.DRY:
+            body.append(t(language, "run_dry_note"), style="bold yellow")
+        else:
+            body.append(t(language, "run_active_note"), style="bold red")
+        if self.advanced_ids:
+            body.append("\n")
+            body.append(
+                t(language, "run_risky_warning_desc"), style="bold red"
+            )
+        return body
+
+    def _prepare_running_ui(self) -> None:
+        language = self.app.language
+        summary = self.query_one("#run-summary", Static)
+        summary.display = False
+        status = self.query_one("#run-status", Static)
+        status.display = True
+        progress = self.query_one("#run-progress", ProgressBar)
+        progress.display = True
+        log = self.query_one("#run-log", Static)
+        log.display = True
+        log.update(Text(""))
+
+        if self.phase == "restore":
+            self.query_one("#run-title", Static).update(
+                Text(t(language, "exec_restore_title"), style="bold")
+            )
+            self.query_one("#run-subtitle", Static).update(
+                Text(t(language, "exec_wait"), style="dim")
+            )
+            status.update(Text(t(language, "exec_restore_wait")))
+            progress.update(total=None, progress=0)
+        else:
+            self.query_one("#run-title", Static).update(
+                Text(t(language, "exec_title"), style="bold")
+            )
+            self.query_one("#run-subtitle", Static).update(
+                Text(t(language, "exec_wait"), style="dim")
+            )
+            status.update(
+                Text(
+                    t(language, "exec_progress_fmt", 0, self._total),
+                    style="bold",
+                )
+            )
+            progress.update(total=self._total, progress=0)
+
+    def _request_start(self) -> None:
+        if self.phase != "summary":
+            return
+        language = self.app.language
+        if not self.plan.option_ids and not self.plan.custom_folders:
+            self.notify(
+                t(language, "run_no_selection"), severity="warning"
+            )
+            return
+        if self.mode is RunMode.DRY:
+            self._start_cleanup()
+            return
+        if self.advanced_ids:
+            self.app.push_screen(
+                AdvancedConsentScreen(language, self.advanced_ids),
+                self._after_advanced,
+            )
+        else:
+            self._after_advanced(True)
+
+    def _after_advanced(self, confirmed: bool | None) -> None:
+        if not confirmed:
+            return
+        self.app.push_screen(
+            ActiveConfirmScreen(self.app.language), self._after_active
+        )
+
+    def _after_active(self, confirmed: bool | None) -> None:
+        if not confirmed:
+            return
+        self._begin_restore()
+
+    def _begin_restore(self) -> None:
+        self._set_phase("restore")
+        self._prepare_running_ui()
+        self._restore_worker()
+
+    @work(
+        thread=True,
+        exclusive=True,
+        group="fc-run",
+        exit_on_error=False,
+    )
+    def _restore_worker(self) -> None:
+        try:
+            result = self.restore_points.create()
+        except Exception as exc:  # noqa: BLE001 - surface provider failures
+            result = RestorePointResult(False, str(exc))
+        self._thread_call(self._restore_finished, result)
+
+    def _restore_finished(self, result: RestorePointResult) -> None:
+        self.restore_result = result
+        if result.ok:
+            self._start_cleanup()
+            return
+        self.app.push_screen(
+            RestoreFailedScreen(self.app.language, result.message),
+            self._after_restore_failure,
+        )
+
+    def _after_restore_failure(self, proceed: bool | None) -> None:
+        if not proceed:
+            self.restore_result = None
+            self.report = None
+            self._show_summary()
+            self.notify(
+                t(self.app.language, "exec_restore_failed_stop"),
+                severity="warning",
+            )
+            return
+        self._start_cleanup()
+
+    def _start_cleanup(self) -> None:
+        self._set_phase("running")
+        self._prepare_running_ui()
+        self._completed_labels.clear()
+        self._cleanup_worker()
+
+    @work(
+        thread=True,
+        exclusive=True,
+        group="fc-run",
+        exit_on_error=False,
+    )
+    def _cleanup_worker(self) -> None:
+        try:
+            report = run_plan(
+                self.plan,
+                self.mode,
+                env=self.environment,
+                on_progress=self._on_progress_thread,
+            )
+            report = self._with_restore_warning(report)
+            paths, error = self._write_reports(report)
+        except Exception as exc:  # noqa: BLE001 - report a broken run honestly
+            self._thread_call(self._cleanup_failed, str(exc))
+            return
+        self._thread_call(self._cleanup_finished, report, paths, error)
+
+    def _with_restore_warning(self, report: RunReport) -> RunReport:
+        if (
+            self.mode is not RunMode.REAL
+            or self.restore_result is None
+            or self.restore_result.ok
+        ):
+            return report
+        language = self.app.language
+        warning = (
+            f"{t(language, 'exec_restore_fail')} "
+            f"{t(language, 'run_reason_fmt', self.restore_result.message)}"
+        )
+        return replace(report, warnings=report.warnings + (warning,))
+
+    def _write_reports(
+        self, report: RunReport
+    ) -> tuple[tuple[Path, ...], str | None]:
+        try:
+            self.report_dir.mkdir(parents=True, exist_ok=True)
+            paths = write_report(
+                report,
+                self.report_dir,
+                self.app.language,
+                formats=_REPORT_FORMATS,
+            )
+        except (OSError, ValueError) as exc:
+            return (), str(exc)
+        return paths, None
+
+    def _on_progress_thread(self, event: ProgressEvent) -> None:
+        try:
+            self.app.call_from_thread(self._progress_update, event)
+        except RuntimeError:
+            pass
+
+    def _thread_call(self, callback, *args) -> None:
+        try:
+            self.app.call_from_thread(callback, *args)
+        except RuntimeError:
+            pass
+
+    def _progress_update(self, event: ProgressEvent) -> None:
+        language = self.app.language
+        name = self._option_name(event.option_id)
+        self._completed_labels.append(name)
+        status = self.query_one("#run-status", Static)
+        status.update(
+            Text(
+                f"{t(language, 'exec_progress_fmt', event.completed, event.total)}"
+                f"  ·  {t(language, 'exec_task_current_fmt', name)}",
+                style="bold",
+            )
+        )
+        progress = self.query_one("#run-progress", ProgressBar)
+        progress.update(total=event.total, progress=event.completed)
+        log = self.query_one("#run-log", Static)
+        recent = self._completed_labels[-_MAX_LOG_LINES:]
+        log.update(Text("\n".join(f"✓ {label}" for label in recent), style="dim"))
+
+    def _cleanup_finished(
+        self,
+        report: RunReport,
+        paths: tuple[Path, ...],
+        error: str | None,
+    ) -> None:
+        self.report = report
+        self.report_paths = paths
+        self.report_error = error
+        self._set_phase("done")
+        self._render_result()
+
+    def _cleanup_failed(self, message: str) -> None:
+        self.error = message
+        self.report = None
+        self.report_paths = ()
+        self.report_error = None
+        self._set_phase("error")
+        self._render_error()
+
+    def _render_result(self) -> None:
+        language = self.app.language
+        report = self.report
+        if report is None:
+            self._render_error()
+            return
+        title_key = (
+            "exec_done_dry_title"
+            if self.mode is RunMode.DRY
+            else "exec_done_title"
+        )
+        self.query_one("#run-title", Static).update(
+            Text(t(language, title_key), style="bold green")
+        )
+        self.query_one("#run-subtitle", Static).update(
+            Text(t(language, "exec_result_subtitle"), style="dim")
+        )
+        self._hide_run_widgets()
+        summary = self.query_one("#run-summary", Static)
+        summary.display = True
+        summary.update(self._result_text(report))
+
+    def _result_text(self, report: RunReport) -> Text:
+        language = self.app.language
+        body = Text()
+        body.append(t(language, "exec_total_fmt", len(report.options)))
+        body.append("\n")
+        body.append(t(language, "exec_ok_fmt", report.count(Outcome.OK)))
+        body.append("  ·  ")
+        body.append(t(language, "exec_dry_fmt", report.count(Outcome.DRY)))
+        body.append("  ·  ")
+        body.append(t(language, "exec_skip_fmt", report.count(Outcome.SKIPPED)))
+        body.append("  ·  ")
+        body.append(t(language, "exec_fail_fmt", report.count(Outcome.FAILED)))
+        body.append("\n")
+        body.append(
+            t(language, "exec_duration_fmt", f"{report.duration_seconds:.1f}")
+        )
+        body.append("\n")
+        body.append(t(language, "run_restore") + ": ", style="bold")
+        if self.mode is RunMode.DRY:
+            body.append(t(language, "exec_restore_skipped"))
+        elif self.restore_result is not None and self.restore_result.ok:
+            body.append(t(language, "exec_restore_ok"))
+        elif self.restore_result is not None:
+            body.append(t(language, "exec_restore_fail"), style="bold red")
+            body.append(
+                "  "
+                + t(
+                    language,
+                    "run_reason_fmt",
+                    self.restore_result.message,
+                ),
+                style="red",
+            )
+        else:
+            body.append(t(language, "exec_restore_skipped"))
+        body.append("\n")
+        if self.mode is RunMode.DRY:
+            body.append(
+                t(language, "run_potential_fmt", format_bytes(report.bytes))
+            )
+        else:
+            body.append(
+                t(language, "report_freed_fmt", format_bytes(report.bytes))
+            )
+        body.append("\n\n")
+        body.append(t(language, "exec_failed_title"), style="bold red")
+        body.append("\n")
+
+        failed = [
+            option for option in report.options if option.outcome is Outcome.FAILED
+        ]
+        if not failed:
+            body.append(t(language, "exec_no_failed"))
+        else:
+            for option in failed[:_MAX_FAILED_OPTIONS]:
+                label = self._option_name(option.option_id)
+                detail = option.errors[0] if option.errors else option.outcome.value
+                body.append(f"  - {label}: {detail}\n", style="bold red")
+            remaining = len(failed) - _MAX_FAILED_OPTIONS
+            if remaining > 0:
+                body.append(
+                    t(language, "exec_failed_more_fmt", remaining),
+                    style="red",
+                )
+                body.append("\n")
+
+        body.append("\n")
+        body.append(t(language, "run_report"), style="bold")
+        body.append("\n")
+        if self.report_paths:
+            for path in self.report_paths:
+                body.append(f"  {path}\n")
+        else:
+            body.append(t(language, "run_report_none"))
+            body.append("\n")
+        if self.report_error is not None:
+            body.append(
+                t(language, "run_report_failed_fmt", self.report_error),
+                style="bold red",
+            )
+            body.append("\n")
+        return body
+
+    def _render_error(self) -> None:
+        language = self.app.language
+        self.query_one("#run-title", Static).update(
+            Text(t(language, "exec_error_title"), style="bold red")
+        )
+        self.query_one("#run-subtitle", Static).update(
+            Text(t(language, "exec_result_subtitle"), style="dim")
+        )
+        self._hide_run_widgets()
+        summary = self.query_one("#run-summary", Static)
+        summary.display = True
+        body = Text(
+            t(language, "msg_exception_fmt", self.error or "unknown error"),
+            style="bold red",
+        )
+        summary.update(body)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "run-start":
+            self._request_start()
+        elif event.button.id == "run-close":
+            self.action_back()
+
+    def action_back(self) -> None:
+        if self.phase in ("summary", "done", "error"):
+            self.app.pop_screen()
+            return
+        self.notify(
+            t(self.app.language, "exec_wait"), severity="warning"
+        )
