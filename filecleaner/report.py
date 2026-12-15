@@ -15,6 +15,7 @@ from .models import CUSTOM_FOLDER_ID, Outcome, RunReport, TargetResult
 
 _RULE = "-" * 79
 _REPORT_FORMATS = ("txt", "csv", "json", "html")
+_CSV_INJECTION_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 
 def format_bytes(size: int) -> str:
@@ -95,9 +96,13 @@ def _disk_lines(report: RunReport, lang: str) -> list[str]:
     return lines
 
 
+def _same_drive(before: DiskSpace, after: DiskSpace) -> bool:
+    return before.drive.casefold() == after.drive.casefold()
+
+
 def _disk_delta_lines(report: RunReport, lang: str) -> list[str]:
     before, after = report.disk_before, report.disk_after
-    if before is None or after is None:
+    if before is None or after is None or not _same_drive(before, after):
         return []
     delta = after.free - before.free
     return [f"{t(lang, 'disk_delta')} : {format_delta_bytes(delta)} ({after.drive})"]
@@ -147,6 +152,15 @@ def render_text(report: RunReport, lang: str = "id") -> str:
     return "\n".join(lines) + "\n"
 
 
+def _csv_cell(value: object) -> object:
+    """Neutralize spreadsheet formula prefixes in text cells."""
+    if not isinstance(value, str):
+        return value
+    if value.startswith(_CSV_INJECTION_PREFIXES):
+        return "'" + value
+    return value
+
+
 def render_csv(report: RunReport) -> str:
     """Render one row per target result for spreadsheets."""
     buffer = io.StringIO(newline="")
@@ -168,15 +182,15 @@ def render_csv(report: RunReport) -> str:
         for result in option.targets:
             writer.writerow(
                 [
-                    result.option_id,
-                    result.target,
-                    result.outcome.value,
+                    _csv_cell(result.option_id),
+                    _csv_cell(result.target),
+                    _csv_cell(result.outcome.value),
                     result.items,
                     result.bytes,
                     result.failed,
                     result.missing,
-                    " | ".join(result.errors),
-                    " | ".join(result.warnings),
+                    _csv_cell(" | ".join(result.errors)),
+                    _csv_cell(" | ".join(result.warnings)),
                 ]
             )
     return buffer.getvalue()
@@ -197,7 +211,9 @@ def _disk_payload(report: RunReport) -> dict[str, object]:
     before, after = report.disk_before, report.disk_after
     delta = (
         after.free - before.free
-        if before is not None and after is not None
+        if before is not None
+        and after is not None
+        and _same_drive(before, after)
         else None
     )
     return {
@@ -318,7 +334,11 @@ def render_html(report: RunReport, lang: str = "id") -> str:
     if report.disk_after is not None:
         line = f"{t(lang, 'disk_after')} : {describe_disk(report.disk_after, lang)}"
         parts.append(f"<p>{html.escape(line)}</p>")
-    if report.disk_before is not None and report.disk_after is not None:
+    if (
+        report.disk_before is not None
+        and report.disk_after is not None
+        and _same_drive(report.disk_before, report.disk_after)
+    ):
         delta = report.disk_after.free - report.disk_before.free
         line = (
             f"{t(lang, 'disk_delta')} : {format_delta_bytes(delta)} "
@@ -411,19 +431,22 @@ def write_report(
     if not directory.is_dir():
         raise NotADirectoryError(str(directory))
 
-    stem = f"Cleanup_Report_{report.finished_at:%Y%m%d_%H%M%S}"
-    written: list[Path] = []
+    rendered: list[tuple[str, str]] = []
     for extension in formats:
         if extension == "txt":
-            content, suffix = render_text(report, lang), ".txt"
+            rendered.append((render_text(report, lang), ".txt"))
         elif extension == "csv":
-            content, suffix = render_csv(report), ".csv"
+            rendered.append((render_csv(report), ".csv"))
         elif extension == "json":
-            content, suffix = render_json(report), ".json"
+            rendered.append((render_json(report), ".json"))
         elif extension == "html":
-            content, suffix = render_html(report, lang), ".html"
+            rendered.append((render_html(report, lang), ".html"))
         else:
             raise ValueError(f"unsupported report format: {extension}")
+
+    stem = f"Cleanup_Report_{report.finished_at:%Y%m%d_%H%M%S}"
+    written: list[Path] = []
+    for content, suffix in rendered:
         path = _unique_path(directory, stem, suffix)
         path.write_text(content, encoding="utf-8", newline="\n")
         written.append(path)

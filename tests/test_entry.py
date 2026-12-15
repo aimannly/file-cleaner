@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import runpy
+import sys
 import tomllib
 from pathlib import Path
 
@@ -49,14 +50,29 @@ def test_version_matches_pyproject() -> None:
     )
 
 
+def test_version_flag_prints_and_skips_the_app(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Packaging smoke-tests the frozen exe with ``--version``."""
+    from filecleaner import __main__ as entry
+
+    def fail() -> None:
+        raise AssertionError("the TUI must not start for --version")
+
+    monkeypatch.setattr(entry, "FileCleanerApp", fail)
+    monkeypatch.setattr(sys, "argv", ["file-cleaner", "--version"])
+
+    entry.main()
+
+    assert capsys.readouterr().out.strip() == f"File Cleaner {__version__}"
+
+
 def test_python_m_invokes_main(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
 
     class FakeApp:
         def run(self) -> None:
             calls.append("run")
-
-    import sys
 
     monkeypatch.setattr("filecleaner.ui.FileCleanerApp", FakeApp)
     monkeypatch.delitem(sys.modules, "filecleaner.__main__", raising=False)

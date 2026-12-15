@@ -43,7 +43,8 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    # UPX can trip antivirus heuristics and slow one-file startup.
+    upx=False,
     upx_exclude=[],
     runtime_tmpdir=None,
     console=True,

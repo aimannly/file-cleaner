@@ -34,7 +34,7 @@ def test_plan_carries_custom_folders() -> None:
 
 @pytest.mark.parametrize(
     ("preset_id", "expected"),
-    [("daily", 17), ("gaming", 14), ("deep", 41), ("dev", 18)],
+    [("daily", 16), ("gaming", 14), ("deep", 40), ("dev", 18)],
 )
 def test_preset_counts(preset_id: str, expected: int) -> None:
     selection = Selection(("recycle_bin",))
@@ -53,7 +53,7 @@ def test_safe_all_excludes_advanced() -> None:
     selection = Selection()
     selection.select_safe()
 
-    assert len(selection) == 43
+    assert len(selection) == 42
     assert selection.advanced_ids == ()
 
 
@@ -62,7 +62,7 @@ def test_select_all_includes_advanced() -> None:
     selection.select_all()
 
     assert len(selection) == 52
-    assert len(selection.advanced_ids) == 9
+    assert len(selection.advanced_ids) == 10
     assert "recycle_bin" in selection
 
 

@@ -15,21 +15,16 @@ from __future__ import annotations
 import os
 import stat
 
-from .fsops import RemovalStats
+from .fsops import (
+    RemovalStats,
+    _describe,
+    _force_rmdir,
+    _is_reparse,
+    _remove_link_or_file,
+)
 
 DEFAULT_SHRED_PASSES = 3
 _CHUNK_SIZE = 1024 * 1024
-_FILE_ATTRIBUTE_REPARSE_POINT = 0x400
-
-
-def _is_reparse(info: os.stat_result) -> bool:
-    return bool(
-        getattr(info, "st_file_attributes", 0) & _FILE_ATTRIBUTE_REPARSE_POINT
-    ) or stat.S_ISLNK(info.st_mode)
-
-
-def _describe(path: str, exc: OSError) -> str:
-    return f"{path}: {exc.strerror or exc}"
 
 
 def overwrite_file(path: str, passes: int = DEFAULT_SHRED_PASSES) -> int:
@@ -117,20 +112,10 @@ def _shred(path: str, passes: int, stats: RemovalStats) -> None:
 
 
 def _remove_link(path: str, *, is_dir: bool, stats: RemovalStats) -> None:
+    """Remove a reparse point; retries once after clearing read-only."""
     try:
-        if is_dir:
-            os.rmdir(path)
-        else:
-            os.unlink(path)
+        _remove_link_or_file(path, is_dir)
     except OSError as exc:
         stats.add_error(_describe(path, exc))
         return
     stats.items += 1
-
-
-def _force_rmdir(path: str) -> None:
-    try:
-        os.rmdir(path)
-    except PermissionError:
-        os.chmod(path, stat.S_IWRITE)
-        os.rmdir(path)

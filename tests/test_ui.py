@@ -5,7 +5,6 @@ import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from rich.text import Text
 from textual.pilot import Pilot
 from textual.widgets import OptionList, Static
 
@@ -15,6 +14,8 @@ from filecleaner.ui.app import FileCleanerApp
 from filecleaner.ui.choice import ChoiceScreen
 from filecleaner.ui.main import MainScreen
 from filecleaner.ui.theme import TEXTUAL_THEMES
+from tests.support import plain as _plain
+from tests.support import prompt as _prompt
 
 Scenario = Callable[[FileCleanerApp, Pilot], Awaitable[None]]
 
@@ -31,20 +32,6 @@ async def _run_app(
     async with app.run_test(size=(100, 30)) as pilot:
         await pilot.pause()
         await scenario(app, pilot)
-
-
-def _plain(widget: Static) -> str:
-    content = widget.content
-    if isinstance(content, Text):
-        return content.plain
-    return str(content)
-
-
-def _prompt(list_view: OptionList, index: int) -> str:
-    prompt = list_view.get_option_at_index(index).prompt
-    if isinstance(prompt, Text):
-        return prompt.plain
-    return str(prompt)
 
 
 def test_every_preference_theme_maps_to_a_textual_theme() -> None:
@@ -159,10 +146,10 @@ def test_preset_daily_and_none(tmp_path: Path) -> None:
         await pilot.pause()
         assert app.screen is screen
         assert screen.selection.selected_ids == preset_option_ids("daily")
-        assert len(screen.selection) == 17
-        assert _prompt(categories, 0) == "17/52  Semua Opsi"
+        assert len(screen.selection) == 16
+        assert _prompt(categories, 0) == "16/52  Semua Opsi"
         assert _prompt(options, 0).startswith("[x] User Temp")
-        assert "17 opsi dipilih" in _plain(screen.query_one("#footer", Static))
+        assert "16 opsi dipilih" in _plain(screen.query_one("#footer", Static))
 
         await pilot.press("p")
         await pilot.pause()
@@ -187,9 +174,9 @@ def test_safe_all_preset_excludes_advanced_options(tmp_path: Path) -> None:
         await pilot.press("enter")
         await pilot.pause()
 
-        assert len(screen.selection) == 43
+        assert len(screen.selection) == 42
         assert screen.selection.advanced_ids == ()
-        assert "43 opsi dipilih" in _plain(screen.query_one("#footer", Static))
+        assert "42 opsi dipilih" in _plain(screen.query_one("#footer", Static))
 
     asyncio.run(_run_app(tmp_path, scenario))
 

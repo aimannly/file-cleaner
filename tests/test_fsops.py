@@ -101,6 +101,62 @@ def test_measure_does_not_follow_junction(tree: Path, tmp_path: Path) -> None:
     assert stats.bytes == 100
 
 
+def test_clear_folder_skips_pyinstaller_runtime(
+    monkeypatch: pytest.MonkeyPatch, tree: Path
+) -> None:
+    runtime = tree / "_MEI12345"
+    runtime.mkdir()
+    (runtime / "app.tcss").write_text("keep", encoding="utf-8")
+    monkeypatch.setattr(
+        "filecleaner.fsops.sys._MEIPASS", str(runtime), raising=False
+    )
+
+    dry = clear_folder(str(tree), dry_run=True)
+    assert dry.failed == 0
+    assert dry.items == 3  # a.tmp, sub, b.bin; the runtime bundle is skipped
+    assert runtime.is_dir()
+
+    stats = clear_folder(str(tree), dry_run=False)
+    assert stats.failed == 0
+    assert stats.items == 3
+    assert (runtime / "app.tcss").exists()
+    assert not (tree / "a.tmp").exists()
+
+
+def test_clear_folder_refuses_runtime_root(
+    monkeypatch: pytest.MonkeyPatch, tree: Path
+) -> None:
+    monkeypatch.setattr(
+        "filecleaner.fsops.sys._MEIPASS", str(tree), raising=False
+    )
+
+    stats = clear_folder(str(tree), dry_run=False)
+
+    assert stats.failed == 1
+    assert stats.items == 0
+    assert (tree / "a.tmp").exists()
+    assert (tree / "sub" / "b.bin").exists()
+
+
+def test_clear_folder_refuses_reparse_root(tree: Path, tmp_path: Path) -> None:
+    link = tmp_path / "cache-link"
+    _make_junction(link, tree)
+
+    stats = clear_folder(str(link), dry_run=False)
+
+    assert stats.failed == 1
+    assert "reparse" in stats.errors[0]
+    assert (tree / "a.tmp").exists()
+    assert (tree / "sub" / "b.bin").exists()
+
+
+def test_clear_folder_refuses_file_root(tree: Path) -> None:
+    stats = clear_folder(str(tree / "a.tmp"), dry_run=False)
+
+    assert stats.failed == 1
+    assert (tree / "a.tmp").exists()
+
+
 def test_enumeration_error_is_reported(monkeypatch: pytest.MonkeyPatch, tree: Path) -> None:
     real_scandir = os.scandir
 

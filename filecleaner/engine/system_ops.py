@@ -17,6 +17,7 @@ from .. import safety
 from ..fsops import RemovalStats, measure, remove
 from ..models import ActionSpec, OperationKind, Option, Outcome, RunMode, TargetResult
 from ..services import resume, suspend
+from ..system import SystemCallError
 from .filesystem import _outcome
 from .pathing import dedupe, resolve_pattern
 
@@ -434,7 +435,11 @@ def _explorer(
             except Exception as exc:
                 stats.add_error(f"explorer: {exc}")
         for path in paths:
-            stats.merge(remove(path, dry_run=False))
+            check = safety.check_catalog_target(path)
+            if not check.ok:
+                stats.add_error(f"{path}: {check.error_key}")
+                continue
+            stats.merge(remove(check.path or path, dry_run=False))
     finally:
         if stopped:
             try:
@@ -559,9 +564,9 @@ def _catroot2(
     message_args: tuple[str, ...] = ()
     try:
         new_name = _next_catroot_name(directory)
-        os.rename(path, os.path.join(directory, new_name))
+        api.rename_path(path, os.path.join(directory, new_name))
         message_args = (new_name,)
-    except OSError as exc:
+    except (OSError, SystemCallError) as exc:
         outcome = Outcome.FAILED
         message_key = "msg_catroot2_failed_fmt"
         message_args = (str(exc),)

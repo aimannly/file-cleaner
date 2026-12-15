@@ -121,10 +121,11 @@ CATEGORIES: tuple[Category, ...] = (
                 name="Sisa File Chkdsk",
                 description=(
                     "Menghapus fragmen *.CHK di root drive dan folder found.000. Folder found.000 "
-                    "dapat berisi fragmen file hasil pemulihan."
+                    "dapat berisi file hasil pemulihan chkdsk yang masih dibutuhkan; periksa "
+                    "isinya sebelum menghapus."
                 ),
-                safety=Safety.VERY_SAFE,
-                presets=("daily", "deep"),
+                safety=Safety.ADVANCED,
+                presets=(),
                 action=ActionSpec(
                     OperationKind.DELETE_FILES,
                     {

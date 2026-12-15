@@ -4,9 +4,8 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from rich.text import Text
 from textual.pilot import Pilot
-from textual.widgets import Button, Input, OptionList, Static
+from textual.widgets import Input, OptionList, Static
 
 from filecleaner.disk import DiskSpace
 from filecleaner.engine import Environment
@@ -18,6 +17,8 @@ from filecleaner.ui.main import MainScreen
 from filecleaner.ui.profiles import ProfileNameScreen, ProfilesScreen
 from filecleaner.ui.run import RunScreen
 from tests.support import FakeRestorePoints, FakeServices, FakeSystem
+from tests.support import plain as _plain
+from tests.support import settle as _settle
 
 Scenario = Callable[[FileCleanerApp, Pilot], Awaitable[None]]
 
@@ -55,23 +56,6 @@ async def _run_app(
     async with app.run_test(size=size) as pilot:
         await pilot.pause()
         await scenario(app, pilot)
-
-
-def _plain(widget: Static) -> str:
-    content = widget.content
-    if isinstance(content, Text):
-        return content.plain
-    return str(content)
-
-
-async def _settle(app: FileCleanerApp, pilot: Pilot) -> None:
-    for _ in range(100):
-        if not app.workers:
-            await pilot.pause()
-            return
-        await app.workers.wait_for_complete()
-        await pilot.pause()
-    raise AssertionError("workers did not finish")
 
 
 def test_help_screen_opens_from_main_and_closes(tmp_path: Path) -> None:
@@ -220,12 +204,53 @@ def test_profiles_save_apply_and_delete(tmp_path: Path) -> None:
         await pilot.pause()
         confirm = app.screen
         assert isinstance(confirm, ConfirmScreen)
-        await pilot.press("enter")
+        # A destructive confirm without an acknowledgement must focus cancel,
+        # so a stray Enter can never delete a profile by accident.
+        assert confirm.focused is confirm.query_one("#info-cancel")
+        await pilot.click("#info-ok")
         await pilot.pause()
         assert app.screen is profiles
         assert app.profiles == ()
         listing = profiles.query_one("#profiles-list", OptionList)
         assert listing.option_count == 0
+
+    asyncio.run(_run_app(tmp_path, scenario))
+
+
+def test_profile_delete_confirm_must_not_default_to_the_danger_button(
+    tmp_path: Path,
+) -> None:
+    """Enter on a destructive confirm without an ack must not delete anything."""
+    from filecleaner.ui.dialogs import ConfirmScreen
+
+    async def scenario(app: FileCleanerApp, pilot: Pilot) -> None:
+        screen = app.screen
+        assert isinstance(screen, MainScreen)
+        screen.selection.add("flush_dns")
+
+        await pilot.press("m")
+        await pilot.pause()
+        profiles = app.screen
+        assert isinstance(profiles, ProfilesScreen)
+        await pilot.press("s")
+        await pilot.pause()
+        modal = app.screen
+        assert isinstance(modal, ProfileNameScreen)
+        modal.query_one("#profile-name-input", Input).value = "Fast"
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.screen is profiles
+
+        await pilot.press("delete")
+        await pilot.pause()
+        confirm = app.screen
+        assert isinstance(confirm, ConfirmScreen)
+        await pilot.press("enter")
+        await pilot.pause()
+
+        # Focus stayed on cancel, so the profile survived the stray Enter.
+        assert app.screen is profiles
+        assert [profile.name for profile in app.profiles] == ["Fast"]
 
     asyncio.run(_run_app(tmp_path, scenario))
 

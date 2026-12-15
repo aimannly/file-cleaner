@@ -8,6 +8,8 @@ to a later milestone. This module itself never deletes files or elevates.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
@@ -28,9 +30,11 @@ from ..uninstall import (
     parse_command,
     plan_uninstall,
 )
-from .dialogs import ConfirmScreen
 from .help import HelpScreen
 from .uninstall import UninstallScreen
+
+if TYPE_CHECKING:
+    from ..system import SystemApi
 
 _MAX_WARNINGS = 3
 _WARNING_LINE_LIMIT = 240
@@ -96,7 +100,7 @@ class ProgramsScreen(Screen[None]):
             Text(t(self.app.language, "programs_refreshing"), style="dim")
         )
         self.query_one("#programs-notice", Static).update(Text(""))
-        self._scan_worker()
+        self._scan_worker(self.environment.system_api())
 
     @work(
         thread=True,
@@ -104,9 +108,10 @@ class ProgramsScreen(Screen[None]):
         group="fc-programs",
         exit_on_error=False,
     )
-    def _scan_worker(self) -> None:
+    def _scan_worker(self, api: SystemApi) -> None:
+        """Enumerate with the API snapshot captured on the main thread."""
         try:
-            scan = enum_programs(self.environment.system_api())
+            scan = enum_programs(api)
         except Exception as exc:  # noqa: BLE001 - report a broken scan honestly
             self._thread_call(self._scan_failed, str(exc))
             return

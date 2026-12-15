@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 
 from filecleaner.orphans import (
-    OrphanScan,
     check_service_name,
     check_task_name,
     delete_orphans,

@@ -29,16 +29,19 @@ try {
 }
 try {
     $beforeSequence = 0
+    $beforeKnown = $false
     try {
         $before = @(Get-ComputerRestorePoint -ErrorAction Stop |
             Sort-Object SequenceNumber -Descending |
             Select-Object -First 1)
+        $beforeKnown = $true
         if ($before.Count -gt 0) {
             $beforeSequence = [int64]$before[0].SequenceNumber
         }
     } catch {
         # Creating the point can still work; verify afterwards instead.
     }
+    $startedAt = Get-Date
     Checkpoint-Computer -Description 'FileCleaner' `
         -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop
     $after = @(Get-ComputerRestorePoint -ErrorAction Stop |
@@ -47,8 +50,13 @@ try {
     if ($after.Count -eq 0) {
         throw 'Restore point created but no restore point was found.'
     }
-    if ([int64]$after[0].SequenceNumber -le $beforeSequence) {
-        throw 'No new restore point was detected (Windows may limit restore points to one per 24 hours).'
+    $afterSequence = [int64]$after[0].SequenceNumber
+    if ($beforeKnown) {
+        if ($afterSequence -le $beforeSequence) {
+            throw 'No new restore point was detected (Windows may limit restore points to one per 24 hours).'
+        }
+    } elseif ([datetime]$after[0].CreationTime -lt $startedAt.AddMinutes(-2)) {
+        throw 'No new restore point was detected; the newest point predates this run.'
     }
     [pscustomobject]@{
         ok = $true

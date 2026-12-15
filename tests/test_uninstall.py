@@ -286,6 +286,47 @@ def test_plan_uninstall_uses_quiet_string_when_normal_is_empty() -> None:
     assert plan.quiet is True
 
 
+def test_plan_uninstall_expands_known_environment_variables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FileCleanerAlpha", r"C:\Program Files\Alpha")
+
+    plan = plan_uninstall(
+        _program(r'"%FileCleanerAlpha%\unins.exe" /S')
+    )
+
+    assert plan.file == r"C:\Program Files\Alpha\unins.exe"
+    assert plan.args == ("/S",)
+    assert plan.raw == r'"C:\Program Files\Alpha\unins.exe" /S'
+
+
+def test_plan_uninstall_falls_back_to_quiet_string_when_normal_is_unsafe() -> None:
+    plan = plan_uninstall(
+        _program(
+            r"C:\Alpha\uninstall.cmd",
+            r'"C:\Alpha\unins.exe" /VERYSILENT',
+        )
+    )
+
+    assert plan.file == r"C:\Alpha\unins.exe"
+    assert plan.args == ("/VERYSILENT",)
+    assert plan.quiet is True
+
+
+def test_plan_uninstall_reports_both_candidates_when_both_fail() -> None:
+    with pytest.raises(UninstallError) as error:
+        plan_uninstall(
+            _program(
+                r'"C:\Alpha\unins.exe" & calc.exe',
+                r'"C:\Alpha\unins.exe" | more',
+            )
+        )
+
+    message = str(error.value)
+    assert "UninstallString rejected" in message
+    assert "QuietUninstallString rejected" in message
+
+
 def test_plan_uninstall_rejects_missing_commands() -> None:
     with pytest.raises(UninstallError, match="no uninstall command"):
         plan_uninstall(_program())
@@ -312,7 +353,9 @@ def test_plan_uninstall_rejects_shell_metacharacters() -> None:
         plan_uninstall(_program(r'"C:\Alpha\unins.exe" /S | more'))
 
     with pytest.raises(UninstallError, match="metacharacter"):
-        plan_uninstall(_program(r'"C:\Alpha\unins.exe" %TEMP%'))
+        plan_uninstall(
+            _program(r'"C:\Alpha\unins.exe" %FILE_CLEANER_UNKNOWN%')
+        )
 
 
 def test_plan_uninstall_rejects_control_characters() -> None:

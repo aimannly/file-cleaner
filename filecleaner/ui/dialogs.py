@@ -254,6 +254,10 @@ class ConfirmScreen(ModalScreen[bool]):
     def on_mount(self) -> None:
         if self.ack_label is not None:
             self.query_one("#info-ack", Checkbox).focus()
+        elif self.danger:
+            # Destructive confirms without an acknowledgement must not delete
+            # anything on a stray Enter; focus the safe (cancel) button instead.
+            self.query_one("#info-cancel", Button).focus()
         else:
             self.query_one("#info-ok", Button).focus()
 

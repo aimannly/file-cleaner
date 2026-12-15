@@ -13,10 +13,17 @@ from textual.screen import Screen
 from textual.widgets import Header, OptionList, Static
 from textual.widgets.option_list import Option
 
-from ..catalog import ALL_OPTIONS, CATEGORIES, PRESETS, get_option, preset_option_ids
-from ..catalog import safe_option_ids
+from ..catalog import (
+    ALL_OPTIONS,
+    CATEGORIES,
+    PRESETS,
+    get_option,
+    preset_option_ids,
+    safe_option_ids,
+)
 from ..i18n import category_title, option_text, t
-from ..models import OperationKind, Option as CatalogOption, RunMode, Safety
+from ..models import OperationKind, RunMode, Safety
+from ..models import Option as CatalogOption
 from ..prefs import SelectionProfile
 from ..report import format_bytes
 from ..selection import Selection

@@ -7,6 +7,9 @@ backup fails, and verifies each object afterwards.
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import TYPE_CHECKING
+
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
@@ -27,6 +30,9 @@ from ..orphans import (
 )
 from .dialogs import ConfirmScreen
 from .help import HelpScreen
+
+if TYPE_CHECKING:
+    from ..system import SystemApi
 
 _MAX_WARNINGS = 3
 _MAX_ERRORS = 2
@@ -82,7 +88,7 @@ class OrphansScreen(Screen[None]):
         self.query_one("#orphans-notice", Static).update(Text(""))
         self._sync_actions()
         self._set_status(t(language, "orphans_scanning"))
-        self._scan_worker()
+        self._scan_worker(self.environment.system_api())
 
     # -- scanning --------------------------------------------------------
 
@@ -92,9 +98,10 @@ class OrphansScreen(Screen[None]):
         group="fc-orphans",
         exit_on_error=False,
     )
-    def _scan_worker(self) -> None:
+    def _scan_worker(self, api: SystemApi) -> None:
+        """Scan with the API snapshot captured on the main thread."""
         try:
-            scan = scan_orphans(self.environment.system_api())
+            scan = scan_orphans(api)
         except Exception as exc:  # noqa: BLE001 - surface a broken scan honestly
             self._thread_call(self._scan_failed, str(exc))
             return
@@ -323,7 +330,7 @@ class OrphansScreen(Screen[None]):
         self.query_one("#orphans-notice", Static).update(Text(""))
         self._sync_actions()
         self._set_status(t(self.app.language, "orphans_scanning"))
-        self._scan_worker()
+        self._scan_worker(self.environment.system_api())
 
     # -- deletion --------------------------------------------------------
 
@@ -372,7 +379,12 @@ class OrphansScreen(Screen[None]):
             Text(t(self.app.language, "orphans_delete_title"), style="bold")
         )
         self._set_status(t(self.app.language, "orphans_delete_status"))
-        self._delete_worker()
+        self._delete_worker(
+            self.scan,
+            frozenset(self.selected),
+            self.environment.system_api(),
+            self.app.report_dir / "registry-backups",
+        )
 
     @work(
         thread=True,
@@ -380,17 +392,23 @@ class OrphansScreen(Screen[None]):
         group="fc-orphans",
         exit_on_error=False,
     )
-    def _delete_worker(self) -> None:
+    def _delete_worker(
+        self,
+        scan: OrphanScan | None,
+        selected: frozenset[str],
+        api: SystemApi,
+        backup_dir: Path,
+    ) -> None:
+        """Delete using only immutable snapshots captured on the main thread."""
         try:
-            scan = self.scan
             if scan is None:
                 outcome = OrphanOutcome(aborted="orphan scan is unavailable")
             else:
                 outcome = delete_orphans(
                     scan,
-                    self.selected,
-                    self.environment.system_api(),
-                    backup_dir=self.app.report_dir / "registry-backups",
+                    selected,
+                    api,
+                    backup_dir=backup_dir,
                 )
         except Exception as exc:  # noqa: BLE001 - report a broken cleanup
             outcome = OrphanOutcome(aborted=str(exc) or exc.__class__.__name__)

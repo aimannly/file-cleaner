@@ -8,6 +8,8 @@ reports the exit code plus the registry check as they are.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
@@ -29,6 +31,9 @@ from ..uninstaller import (
 from .dialogs import ConfirmScreen, RestoreFailedScreen
 from .help import HelpScreen
 from .leftovers import LeftoversScreen
+
+if TYPE_CHECKING:
+    from ..system import SystemApi
 
 _OUTPUT_LINES = 8
 _OUTPUT_WIDTH = 200
@@ -237,7 +242,7 @@ class UninstallScreen(Screen[bool]):
             Text(t(self.app.language, "uninstall_running_title"), style="bold")
         )
         self._set_status([Text(t(self.app.language, "uninstall_running_status"))])
-        self._run_worker()
+        self._run_worker(self.plan, self.environment.system_api(), self.timeout)
 
     @work(
         thread=True,
@@ -245,13 +250,12 @@ class UninstallScreen(Screen[bool]):
         group="fc-uninstall",
         exit_on_error=False,
     )
-    def _run_worker(self) -> None:
+    def _run_worker(
+        self, plan: UninstallPlan, api: SystemApi, timeout: float
+    ) -> None:
+        """Execute with snapshots captured on the main thread."""
         try:
-            outcome = execute_plan(
-                self.plan,
-                self.environment.system_api(),
-                timeout=self.timeout,
-            )
+            outcome = execute_plan(plan, api, timeout=timeout)
         except Exception as exc:  # noqa: BLE001 - report a broken run honestly
             outcome = UninstallOutcome(
                 ok=False, error=str(exc) or exc.__class__.__name__

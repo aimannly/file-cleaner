@@ -3,6 +3,7 @@ from __future__ import annotations
 import subprocess
 
 from filecleaner.restore import (
+    _POWERSHELL_SCRIPT,
     UnavailableRestorePoints,
     WindowsRestorePoints,
     parse_restore_output,
@@ -31,6 +32,12 @@ def test_parse_success_without_sequence() -> None:
 
     assert result.ok
     assert result.message
+
+
+def test_script_always_verifies_that_a_new_point_was_created() -> None:
+    assert "$beforeKnown" in _POWERSHELL_SCRIPT
+    assert "CreationTime" in _POWERSHELL_SCRIPT
+    assert "AddMinutes(-2)" in _POWERSHELL_SCRIPT
 
 
 def test_parse_failure_uses_json_message() -> None:

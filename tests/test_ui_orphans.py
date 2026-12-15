@@ -13,6 +13,9 @@ from filecleaner.ui.app import FileCleanerApp
 from filecleaner.ui.dialogs import ConfirmScreen
 from filecleaner.ui.orphans import OrphansScreen
 from tests.support import FakeRestorePoints, FakeServices, FakeSystem
+from tests.support import ack_confirm as _ack_confirm
+from tests.support import plain as _plain
+from tests.support import settle as _settle
 
 Scenario = Callable[[FileCleanerApp, Pilot], Awaitable[None]]
 SERVICES = r"HKLM:\SYSTEM\CurrentControlSet\Services"
@@ -49,26 +52,6 @@ async def _run_app(
     async with app.run_test(size=(100, 34)) as pilot:
         await pilot.pause()
         await scenario(app, pilot)
-
-
-async def _settle(app: FileCleanerApp, pilot: Pilot) -> None:
-    for _ in range(100):
-        if not app.workers:
-            await pilot.pause()
-            return
-        await app.workers.wait_for_complete()
-        await pilot.pause()
-    raise AssertionError("workers did not finish")
-
-
-async def _ack_confirm(pilot: Pilot) -> ConfirmScreen:
-    modal = pilot.app.screen
-    assert isinstance(modal, ConfirmScreen)
-    await pilot.click("#info-ack")
-    await pilot.pause()
-    await pilot.click("#info-ok")
-    await pilot.pause()
-    return modal
 
 
 def test_main_opens_orphan_scan_and_service_delete(tmp_path: Path) -> None:
@@ -183,9 +166,3 @@ def test_orphan_backup_failure_aborts_before_delete(tmp_path: Path) -> None:
         )
 
     asyncio.run(_run_app(tmp_path, scenario, fake))
-
-
-def _plain(widget: Static) -> str:
-    content = widget.content
-    text = getattr(content, "plain", None)
-    return text if isinstance(text, str) else str(content)

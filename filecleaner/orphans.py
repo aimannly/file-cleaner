@@ -23,13 +23,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import safety
+
 if TYPE_CHECKING:
     from .system import ServiceEntry, SystemApi
 
 _SERVICES_ROOT = r"HKLM:\SYSTEM\CurrentControlSet\Services"
 _SERVICE_WIN32_MASK = 0x30
 _SERVICE_SHARE_PROCESS = 0x20
-_CONTROL_CHARS = re.compile(r"[\x00-\x1f]")
 _SAFE_FILENAME = re.compile(r"[^A-Za-z0-9._-]+")
 
 _SERVICE_REASON_MISSING_IMAGE = "missing_image"
@@ -461,7 +462,7 @@ def check_service_name(name: str) -> tuple[bool, str]:
         or text in (".", "..")
         or "\\" in text
         or "/" in text
-        or _CONTROL_CHARS.search(text)
+        or safety.CONTROL_CHARS.search(text)
     ):
         return False, text
     return True, text
@@ -470,7 +471,7 @@ def check_service_name(name: str) -> tuple[bool, str]:
 def check_task_name(name: str) -> tuple[bool, str]:
     """Validate an absolute Task Scheduler path such as ``\\Vendor\\Task``."""
     text = (name or "").strip()
-    if not text.startswith("\\") or text == "\\" or _CONTROL_CHARS.search(text):
+    if not text.startswith("\\") or text == "\\" or safety.CONTROL_CHARS.search(text):
         return False, text
     parts = text.split("\\")
     if any(part in ("", ".", "..") for part in parts[1:]):
@@ -594,9 +595,7 @@ def _valid_task_name(name: str) -> bool:
 
 
 def _same_target(left: str, right: str) -> bool:
-    return os.path.normcase(os.path.normpath(left)) == os.path.normcase(
-        os.path.normpath(right)
-    )
+    return safety.path_key(left) == safety.path_key(right)
 
 
 def _backup_written(path: Path) -> bool:

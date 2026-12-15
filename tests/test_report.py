@@ -155,6 +155,54 @@ def test_render_csv_has_one_row_per_target() -> None:
     assert rows[3][0] == CUSTOM_FOLDER_ID
 
 
+def test_render_csv_neutralizes_formula_prefixes() -> None:
+    report = RunReport(
+        mode=RunMode.REAL,
+        started_at=START,
+        finished_at=END,
+        options=(
+            OptionResult(
+                "user_temp",
+                (
+                    TargetResult(
+                        "user_temp",
+                        "=cmd|' /C calc'!A0",
+                        Outcome.FAILED,
+                        failed=1,
+                        errors=("+boom",),
+                        warnings=("@warn",),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    rows = list(csv.reader(io.StringIO(render_csv(report))))
+
+    assert rows[1][1].startswith("'=")
+    assert rows[1][7].startswith("'+")
+    assert rows[1][8].startswith("'@")
+
+
+def test_disk_delta_is_hidden_when_drives_differ() -> None:
+    from filecleaner.disk import DiskSpace
+
+    report = make_report(RunMode.REAL)
+    report = RunReport(
+        mode=report.mode,
+        started_at=report.started_at,
+        finished_at=report.finished_at,
+        options=report.options,
+        disk_before=DiskSpace(10 * 1024**3, 4 * 1024**3, 6 * 1024**3, "C:"),
+        disk_after=DiskSpace(20 * 1024**3, 5 * 1024**3, 15 * 1024**3, "D:"),
+    )
+
+    payload = json.loads(render_json(report))
+
+    assert payload["disk"]["free_delta"] is None
+    assert "Free space change" not in render_text(report, "en")
+
+
 def test_render_json_round_trips() -> None:
     payload = json.loads(render_json(make_report()))
     assert payload["mode"] == "dry"
@@ -183,9 +231,13 @@ def test_write_report_requires_existing_directory(tmp_path: Path) -> None:
         write_report(make_report(), tmp_path / "missing")
 
 
-def test_write_report_rejects_unknown_format(tmp_path: Path) -> None:
+def test_write_report_rejects_unknown_format_without_writing(
+    tmp_path: Path,
+) -> None:
     with pytest.raises(ValueError):
-        write_report(make_report(), tmp_path, formats=("pdf",))
+        write_report(make_report(), tmp_path, formats=("txt", "pdf"))
+
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_report_counts_and_totals() -> None:

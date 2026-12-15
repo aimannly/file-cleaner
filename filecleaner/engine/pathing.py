@@ -6,6 +6,8 @@ import glob
 import os
 from typing import Iterable
 
+from ..safety import path_key
+
 
 def resolve_pattern(pattern: str) -> list[str]:
     """Expand environment variables and glob wildcards; empty when nothing matches."""
@@ -22,7 +24,7 @@ def dedupe(paths: Iterable[str]) -> list[str]:
     seen: set[str] = set()
     unique: list[str] = []
     for path in paths:
-        key = os.path.normcase(os.path.normpath(path))
+        key = path_key(path)
         if key in seen:
             continue
         seen.add(key)

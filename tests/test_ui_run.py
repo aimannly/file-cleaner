@@ -7,11 +7,10 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
-from rich.text import Text
 from textual.pilot import Pilot
 from textual.widgets import Button, Checkbox, Input, Static
 
-from filecleaner.engine import Environment
+from filecleaner.engine import Environment, ProgressEvent
 from filecleaner.models import Outcome, RunMode
 from filecleaner.restore import RestorePointProvider, RestorePointResult
 from filecleaner.ui import run as run_module
@@ -25,6 +24,8 @@ from filecleaner.ui.main import MainScreen
 from filecleaner.ui.run import RunScreen
 from filecleaner.ui.spinner import SPINNER_FRAMES, Spinner
 from tests.support import FakeRestorePoints, FakeServices, FakeSystem
+from tests.support import plain as _plain
+from tests.support import settle as _settle
 
 Scenario = Callable[[FileCleanerApp, Pilot], Awaitable[None]]
 
@@ -67,28 +68,11 @@ async def _run_app(
         await scenario(app, pilot)
 
 
-def _plain(widget: Static) -> str:
-    content = widget.content
-    if isinstance(content, Text):
-        return content.plain
-    return str(content)
-
-
 def _add_selection(app: FileCleanerApp, *option_ids: str) -> None:
     screen = app.screen
     assert isinstance(screen, MainScreen)
     for option_id in option_ids:
         screen.selection.add(option_id)
-
-
-async def _settle(app: FileCleanerApp, pilot: Pilot) -> None:
-    for _ in range(100):
-        if not app.workers:
-            await pilot.pause()
-            return
-        await app.workers.wait_for_complete()
-        await pilot.pause()
-    raise AssertionError("workers did not finish")
 
 
 async def _open_run(app: FileCleanerApp, pilot: Pilot, key: str) -> RunScreen:
@@ -379,6 +363,26 @@ def test_escape_from_summary_returns_to_main(tmp_path: Path) -> None:
         await pilot.press("escape")
         await pilot.pause()
         assert isinstance(app.screen, MainScreen)
+
+    asyncio.run(_run_app(tmp_path, scenario))
+
+
+def test_unmounted_run_screen_ignores_late_worker_callbacks(tmp_path: Path) -> None:
+    async def scenario(app: FileCleanerApp, pilot: Pilot) -> None:
+        _add_selection(app, "flush_dns")
+        run = await _open_run(app, pilot, "d")
+        await pilot.press("escape")
+        await pilot.pause()
+        assert isinstance(app.screen, MainScreen)
+        assert not run.is_current
+
+        def fail(*args: object, **kwargs: object) -> None:
+            raise AssertionError("unmounted screen was touched")
+
+        run.query_one = fail
+        run._render_error = fail
+        run._progress_update(ProgressEvent(1, 2, "user_temp"))
+        run._cleanup_failed("late failure")
 
     asyncio.run(_run_app(tmp_path, scenario))
 

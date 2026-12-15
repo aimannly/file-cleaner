@@ -93,14 +93,12 @@ class WindowsServiceController:
         self._api.StartServiceW.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
         self._api.StartServiceW.restype = ctypes.c_int
 
-    def _open(self, name: str) -> int:
+    def _open(self, name: str, access: int) -> int:
         manager = self._api.OpenSCManagerW(None, None, _SC_MANAGER_CONNECT)
         if not manager:
             raise ServiceError(_format_error())
         try:
-            handle = self._api.OpenServiceW(
-                manager, name, _SERVICE_QUERY_STATUS | _SERVICE_STOP | _SERVICE_START
-            )
+            handle = self._api.OpenServiceW(manager, name, access)
             if handle:
                 return handle
             code = ctypes.get_last_error()
@@ -117,14 +115,14 @@ class WindowsServiceController:
         return status.dwCurrentState
 
     def is_running(self, name: str) -> bool:
-        handle = self._open(name)
+        handle = self._open(name, _SERVICE_QUERY_STATUS)
         try:
             return self._status(handle) == _SERVICE_RUNNING
         finally:
             self._api.CloseServiceHandle(handle)
 
     def stop(self, name: str) -> None:
-        handle = self._open(name)
+        handle = self._open(name, _SERVICE_QUERY_STATUS | _SERVICE_STOP)
         try:
             state = self._status(handle)
             if state == _SERVICE_STOPPED:
@@ -149,7 +147,7 @@ class WindowsServiceController:
             self._api.CloseServiceHandle(handle)
 
     def start(self, name: str) -> None:
-        handle = self._open(name)
+        handle = self._open(name, _SERVICE_QUERY_STATUS | _SERVICE_START)
         try:
             if self._status(handle) == _SERVICE_RUNNING:
                 return
@@ -211,7 +209,7 @@ def suspend(names: tuple[str, ...], controller: ServiceController) -> tuple[Serv
 def resume(states: tuple[ServiceState, ...], controller: ServiceController) -> tuple[str, ...]:
     """Restart services this run stopped; returns human-readable failures."""
     warnings: list[str] = []
-    for state in states:
+    for state in reversed(states):
         if not (state.existed and state.was_running and state.stopped):
             continue
         try:

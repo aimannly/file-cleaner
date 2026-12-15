@@ -10,7 +10,7 @@ requires-python = ">=3.12"
 dependencies = ["textual>=8.2.8,<9"]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2.0"]
+dev = ["pytest>=9.2.0", "ruff>=0.17.7"]
 build = ["pyinstaller>=6.22.3,<7"]
 
 [project.scripts]
@@ -19,6 +19,17 @@ file-cleaner = "filecleaner.__main__:main"
 [tool.setuptools.packages.find]
 include = ["filecleaner*"]
 
+[tool.setuptools.package-data]
+"filecleaner.ui" = ["*.tcss"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py312"
+
+# Explicit rule selection keeps `ruff check .` deterministic across ruff
+# releases; widen it deliberately, not by upgrading the linter.
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W", "I", "B"]

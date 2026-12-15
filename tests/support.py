@@ -1,6 +1,13 @@
 from __future__ import annotations
 
+import os
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import TypeVar
+
+from rich.text import Text
+from textual.pilot import Pilot
+from textual.widgets import OptionList, Static
 
 from filecleaner.restore import RestorePointResult
 from filecleaner.services import ServiceError, ServiceNotFound
@@ -12,6 +19,49 @@ from filecleaner.system import (
     TaskScan,
     UninstallScan,
 )
+from filecleaner.ui.app import FileCleanerApp
+from filecleaner.ui.dialogs import ConfirmScreen
+
+WidgetT = TypeVar("WidgetT")
+Scenario = Callable[[FileCleanerApp, Pilot], Awaitable[None]]
+
+
+def plain(widget: Static) -> str:
+    """Render a ``Static`` widget's content as plain text."""
+    content = widget.content
+    if isinstance(content, Text):
+        return content.plain
+    return str(content)
+
+
+def prompt(list_view: OptionList, index: int) -> str:
+    """Plain-text prompt of one option in an ``OptionList``."""
+    text = list_view.get_option_at_index(index).prompt
+    if isinstance(text, Text):
+        return text.plain
+    return str(text)
+
+
+async def settle(app: FileCleanerApp, pilot: Pilot) -> None:
+    """Wait until every Textual worker finished and the UI is idle."""
+    for _ in range(100):
+        if not app.workers:
+            await pilot.pause()
+            return
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+    raise AssertionError("workers did not finish")
+
+
+async def ack_confirm(pilot: Pilot) -> ConfirmScreen:
+    """Tick the acknowledgement checkbox and confirm; returns the dialog."""
+    modal = pilot.app.screen
+    assert isinstance(modal, ConfirmScreen)
+    await pilot.click("#info-ack")
+    await pilot.pause()
+    await pilot.click("#info-ok")
+    await pilot.pause()
+    return modal
 
 
 class FakeServices:
@@ -84,6 +134,7 @@ class FakeSystem:
 
         self.processes: tuple[ProcessInfo, ...] = ()
         self.process_error: Exception | None = None
+        self.process_reads: list[int] = []
         self.trim_failures: set[int] = set()
         self.trim_errors: dict[int, Exception] = {}
         self.trimmed: list[int] = []
@@ -167,6 +218,14 @@ class FakeSystem:
         if error is not None:
             raise error
         self.registry_deletes.append((key, name))
+        remaining = tuple(
+            value for value in self.registry.get(key, ()) if value != name
+        )
+        if remaining:
+            self.registry[key] = remaining
+        elif key in self.registry:
+            # Windows keeps the key; only the value disappears.
+            self.registry[key] = ()
 
     def registry_export(self, key: str, destination: str) -> None:
         error = self.registry_export_errors.get(key)
@@ -205,6 +264,7 @@ class FakeSystem:
     def eligible_processes(self, min_bytes: int) -> tuple[ProcessInfo, ...]:
         if self.process_error is not None:
             raise self.process_error
+        self.process_reads.append(min_bytes)
         return self.processes
 
     def trim_process(self, pid: int) -> bool:
@@ -246,6 +306,11 @@ class FakeSystem:
 
     def catroot2_path(self) -> str:
         return self.catroot2
+
+    def rename_path(self, source: str, destination: str) -> None:
+        if self.rename_error is not None:
+            raise self.rename_error
+        os.rename(source, destination)
 
     def uninstall_entries(self) -> UninstallScan:
         self.uninstall_reads += 1

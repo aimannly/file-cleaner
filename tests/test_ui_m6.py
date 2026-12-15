@@ -6,7 +6,6 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
-from rich.text import Text
 from textual.pilot import Pilot
 from textual.widgets import Checkbox, Input, OptionList, Static
 
@@ -22,6 +21,9 @@ from filecleaner.ui.run import RunScreen
 from filecleaner.ui.theme import TEXTUAL_THEMES
 from filecleaner.ui.theme_picker import ThemePickerScreen
 from tests.support import FakeRestorePoints, FakeServices, FakeSystem
+from tests.support import plain as _plain
+from tests.support import prompt as _prompt
+from tests.support import settle as _settle
 
 Scenario = Callable[[FileCleanerApp, Pilot], Awaitable[None]]
 
@@ -48,30 +50,6 @@ async def _run_app(
     async with app.run_test(size=size) as pilot:
         await pilot.pause()
         await scenario(app, pilot)
-
-
-def _plain(widget: Static) -> str:
-    content = widget.content
-    if isinstance(content, Text):
-        return content.plain
-    return str(content)
-
-
-def _prompt(list_view: OptionList, index: int) -> str:
-    prompt = list_view.get_option_at_index(index).prompt
-    if isinstance(prompt, Text):
-        return prompt.plain
-    return str(prompt)
-
-
-async def _settle(app: FileCleanerApp, pilot: Pilot) -> None:
-    for _ in range(100):
-        if not app.workers:
-            await pilot.pause()
-            return
-        await app.workers.wait_for_complete()
-        await pilot.pause()
-    raise AssertionError("workers did not finish")
 
 
 async def _add_custom_folder(

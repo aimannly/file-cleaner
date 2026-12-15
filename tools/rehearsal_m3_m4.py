@@ -19,7 +19,6 @@ Administrator rights the service and reboot checks are reported as skipped.
 from __future__ import annotations
 
 import argparse
-import ctypes
 import os
 import shutil
 import stat
@@ -43,7 +42,6 @@ from filecleaner.system import WindowsSystemApi  # noqa: E402
 from filecleaner.uninstall import UninstallPlan  # noqa: E402
 
 _UNINSTALL_ROOT = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
-_MOVEFILE_DELAY_UNTIL_REBOOT = 0x00000004
 _TIMEOUT = 120.0
 
 
@@ -352,7 +350,7 @@ class Rehearsal:
             not _pending_contains(target),
             "path is still pending after cancellation",
         )
-        return "scheduled and cancelled through MoveFileExW"
+        return "scheduled through MoveFileExW and cancelled via registry"
 
     def _check_orphan_service(self) -> str:
         name = f"FileCleanerRehearsal-{self.token}"
@@ -612,18 +610,54 @@ def _pending_contains(target: Path) -> bool:
     )
 
 
+def filter_pending_entries(
+    entries: tuple[str, ...], target: Path
+) -> tuple[str, ...]:
+    """Return *entries* without the source/destination pair for *target*."""
+    kept: list[str] = []
+    index = 0
+    while index < len(entries):
+        source = entries[index]
+        has_destination = index + 1 < len(entries)
+        if pending_entry_matches(source, target):
+            index += 2 if has_destination else 1
+            continue
+        kept.append(source)
+        if has_destination:
+            kept.append(entries[index + 1])
+        index += 2
+    return tuple(kept)
+
+
 def _cancel_reboot_delete(target: Path) -> None:
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.MoveFileExW.argtypes = [
-        ctypes.c_wchar_p,
-        ctypes.c_wchar_p,
-        ctypes.c_uint32,
-    ]
-    kernel32.MoveFileExW.restype = ctypes.c_bool
-    if not kernel32.MoveFileExW(
-        str(target), None, _MOVEFILE_DELAY_UNTIL_REBOOT
-    ):
-        raise OSError(ctypes.get_last_error(), "MoveFileExW cancel failed")
+    path = r"SYSTEM\CurrentControlSet\Control\Session Manager"
+    with winreg.OpenKey(
+        winreg.HKEY_LOCAL_MACHINE,
+        path,
+        0,
+        winreg.KEY_READ | winreg.KEY_WRITE,
+    ) as handle:
+        try:
+            value, _ = winreg.QueryValueEx(
+                handle, "PendingFileRenameOperations"
+            )
+        except FileNotFoundError:
+            return
+        if isinstance(value, str):
+            entries = (value,)
+        else:
+            entries = tuple(str(item) for item in value)
+        remaining = filter_pending_entries(entries, target)
+        if remaining:
+            winreg.SetValueEx(
+                handle,
+                "PendingFileRenameOperations",
+                0,
+                winreg.REG_MULTI_SZ,
+                list(remaining),
+            )
+        else:
+            winreg.DeleteValue(handle, "PendingFileRenameOperations")
 
 
 def _force_rmtree(path: Path) -> None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -297,6 +298,27 @@ def test_trim_without_eligible_processes_is_skipped(env: Environment) -> None:
     assert result.message_key == "msg_no_process_100"
 
 
+def test_trim_asks_the_api_for_the_100_mb_threshold(env: Environment) -> None:
+    """Regression: the fake used to ignore ``min_bytes`` entirely."""
+    env.system.processes = (ProcessInfo(1, "a.exe"),)
+    run_system_option(make_option(OperationKind.TRIM_WORKING_SET), RunMode.DRY, env)
+
+    assert env.system.process_reads == [100 * 1024 * 1024]
+
+
+def test_registry_real_delete_removes_values_from_the_fake_state(
+    env: Environment,
+) -> None:
+    """Regression: the fake recorded deletes without mutating its registry."""
+    key = "HKCU:\\Software\\Test\\RunMRU"
+    env.system.registry[key] = ("a", "b")
+    option = make_option(OperationKind.REGISTRY_VALUES, {"Paths": (key,)})
+
+    run_system_option(option, RunMode.REAL, env)
+
+    assert env.system.registry[key] == ()
+
+
 def test_trim_dry_run_counts_processes_without_trimming(env: Environment) -> None:
     env.system.processes = (ProcessInfo(1, "a.exe"), ProcessInfo(2, "b.exe"))
     result = run_system_option(make_option(OperationKind.TRIM_WORKING_SET), RunMode.DRY, env)
@@ -423,6 +445,41 @@ def test_explorer_cache_stop_failure_is_failed_and_does_not_start(
     assert not target.exists()
 
 
+def _make_junction(link: Path, target: Path) -> None:
+    result = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        pytest.skip(
+            f"cannot create junction: {result.stderr.strip() or result.stdout.strip()}"
+        )
+
+
+def test_explorer_cache_refuses_paths_behind_junction(
+    tmp_path: Path, env: Environment
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    target = outside / "iconcache_1.db"
+    target.write_bytes(b"x" * 5)
+    _make_junction(tmp_path / "link", outside)
+    env.system.explorer = True
+    option = make_option(
+        OperationKind.EXPLORER_CACHE,
+        {"Patterns": (str(tmp_path / "link" / "iconcache_*.db"),)},
+    )
+
+    result = run_system_option(option, RunMode.REAL, env)
+
+    assert result.outcome is Outcome.FAILED
+    assert target.exists()
+    assert any("err_path_reparse" in error for error in result.errors)
+    assert env.system.explorer is True
+    assert env.system.explorer_calls == ["running", "stop", "start"]
+
+
 def test_explorer_cache_missing_is_skipped(tmp_path: Path, env: Environment) -> None:
     option = make_option(
         OperationKind.EXPLORER_CACHE, {"Patterns": (str(tmp_path / "absent_*.db"),)}
@@ -508,17 +565,14 @@ def test_catroot2_missing_is_skipped(tmp_path: Path, env: Environment) -> None:
 
 
 def test_catroot2_rename_failure_is_reported_and_service_resumed(
-    tmp_path: Path, env: Environment, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, env: Environment
 ) -> None:
     folder = tmp_path / "catroot2"
     folder.mkdir()
     env.system.catroot2 = str(folder)
     env.services.running.add("cryptsvc")
+    env.system.rename_error = PermissionError(13, "Access is denied", str(folder))
 
-    def deny(source, destination):
-        raise PermissionError(13, "Access is denied", str(source))
-
-    monkeypatch.setattr("filecleaner.engine.system_ops.os.rename", deny)
     result = run_system_option(make_option(OperationKind.CATROOT2), RunMode.REAL, env)
 
     assert result.outcome is Outcome.FAILED

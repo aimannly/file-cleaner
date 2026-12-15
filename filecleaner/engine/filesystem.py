@@ -79,7 +79,7 @@ def run_path_option(option: Option, mode: RunMode, env: "Environment") -> tuple[
                     missing += 1
                     continue
                 for raw_path in dedupe(matches):
-                    key = os.path.normcase(os.path.normpath(raw_path))
+                    key = safety.path_key(raw_path)
                     if key in processed:
                         continue
                     processed.add(key)

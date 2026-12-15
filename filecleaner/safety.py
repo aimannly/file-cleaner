@@ -24,10 +24,12 @@ import sys
 from dataclasses import dataclass
 
 _FILE_ATTRIBUTE_REPARSE_POINT = 0x400
-_CONTROL_CHARS = re.compile(r"[\x00-\x1f]")
+# Shared by every module that validates user- or registry-supplied names.
+CONTROL_CHARS = re.compile(r"[\x00-\x1f]")
 _WILDCARD_CHARS = re.compile(r"[*?]")
 _TRAVERSAL = re.compile(r"(^|[\\/])\.\.([\\/]|$)")
-_SENSITIVE_PROFILE_TREES = (
+# Profile folders whose whole tree is off-limits as a cleanup target.
+_PROFILE_TREES = (
     "Desktop",
     "Documents",
     "Downloads",
@@ -42,24 +44,16 @@ _SENSITIVE_PROFILE_TREES = (
     "Contacts",
 )
 
-_PROFILE_SUBDIRS = (
-    "Desktop",
-    "Documents",
-    "Downloads",
-    "Pictures",
-    "Videos",
-    "Music",
-    "OneDrive",
-    "Favorites",
-    "Saved Games",
-    "Searches",
-    "Links",
-    "Contacts",
+# AppData roots are only protected exactly (their subfolders are targetable),
+# unlike ``_PROFILE_TREES``, so they live in their own tuple.
+_APPDATA_TREES = (
     "AppData",
     os.path.join("AppData", "Local"),
     os.path.join("AppData", "Roaming"),
     os.path.join("AppData", "LocalLow"),
 )
+
+_PROFILE_SUBDIRS = _PROFILE_TREES + _APPDATA_TREES
 
 
 @dataclass(frozen=True)
@@ -83,8 +77,13 @@ def _failure(key: str, *args: str) -> PathCheck:
     return PathCheck(error_key=key, error_args=args)
 
 
+def path_key(path: str) -> str:
+    """Case- and separator-insensitive comparison key for a filesystem path."""
+    return os.path.normcase(os.path.normpath(path))
+
+
 def _key(path: str) -> str:
-    return os.path.normcase(os.path.normpath(path)).rstrip("\\")
+    return path_key(path).rstrip("\\")
 
 
 def same_or_under(path: str, root: str) -> bool:
@@ -255,7 +254,7 @@ def check_custom_folder(raw: str) -> PathCheck:
     text = (raw or "").strip().strip('"').strip()
     if not text:
         return _failure("err_path_empty")
-    if _CONTROL_CHARS.search(text):
+    if CONTROL_CHARS.search(text):
         return _failure("err_path_control")
 
     expanded = _expand(text)
@@ -345,7 +344,7 @@ def check_leftover_path(raw: str) -> PathCheck:
     text = (raw or "").strip().strip('"').strip()
     if not text:
         return _failure("err_path_empty")
-    if _CONTROL_CHARS.search(text):
+    if CONTROL_CHARS.search(text):
         return _failure("err_path_control")
 
     expanded = _expand(text)
@@ -373,13 +372,11 @@ def check_leftover_path(raw: str) -> PathCheck:
     home = os.environ.get("USERPROFILE")
     if home:
         home = os.path.normpath(home)
-        for name in _SENSITIVE_PROFILE_TREES:
+        for name in _PROFILE_TREES:
             root = os.path.join(home, name)
             if same_or_under(full, root):
                 return _failure("err_leftover_profile_fmt", root)
-        for name in ("AppData", os.path.join("AppData", "Local"),
-                     os.path.join("AppData", "Roaming"),
-                     os.path.join("AppData", "LocalLow")):
+        for name in _APPDATA_TREES:
             root = os.path.join(home, name)
             if _key(full) == _key(root):
                 return _failure("err_leftover_profile_fmt", root)

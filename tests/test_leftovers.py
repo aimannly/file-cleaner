@@ -628,8 +628,9 @@ def test_schedule_reboot_reports_failed_files(tmp_path: Path) -> None:
 
     assert fake.scheduled_deletes == [str(good)]
     result = outcome.results[0]
-    assert result.outcome == "failed"
+    assert result.outcome == "partial"
     assert result.items == 1
+    assert result.failed == 1
     assert any("access denied" in error for error in result.errors)
 
 

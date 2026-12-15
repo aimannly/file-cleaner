@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import safety
-from .fsops import RemovalStats, measure, remove
+from .fsops import RemovalStats, _is_reparse, measure, remove
 from .shred import DEFAULT_SHRED_PASSES, shred_tree
 from .uninstall import UninstallPlan
 
@@ -32,7 +32,6 @@ _UNINSTALL_ROOTS = (
     r"HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
 )
 _SAFE_FILENAME = re.compile(r"[^A-Za-z0-9._-]+")
-_CONTROL_CHARS = re.compile(r"[\x00-\x1f]")
 
 
 @dataclass(frozen=True)
@@ -103,6 +102,7 @@ class ScheduledResult:
     target: str
     outcome: str
     items: int = 0
+    failed: int = 0
     errors: tuple[str, ...] = ()
     message_key: str | None = None
     message_args: tuple[str, ...] = ()
@@ -117,7 +117,7 @@ class ScheduleOutcome:
 def check_uninstall_key(key: str) -> safety.PathCheck:
     """Accept only direct children of the three supported Uninstall roots."""
     text = (key or "").strip().rstrip("\\")
-    if not text or _CONTROL_CHARS.search(text):
+    if not text or safety.CONTROL_CHARS.search(text):
         return safety.PathCheck(error_key="err_registry_invalid")
     lowered = text.casefold()
     for root in _UNINSTALL_ROOTS:
@@ -357,23 +357,33 @@ def schedule_leftovers(
             continue
 
         scheduled = 0
+        failed = 0
         errors: list[str] = []
         try:
             files = tuple(_regular_files(target))
         except OSError as exc:
             files = ()
+            failed += 1
             errors.append(f"{target}: {exc.strerror or exc}")
 
         for path in files:
             try:
                 api.schedule_delete_on_reboot(path)
             except Exception as exc:  # noqa: BLE001 - report every failed file
+                failed += 1
                 if len(errors) < 5:
                     errors.append(f"{path}: {exc}")
                 continue
             scheduled += 1
 
-        outcome = "failed" if errors else ("scheduled" if scheduled else "skipped")
+        if failed and scheduled:
+            outcome = "partial"
+        elif failed:
+            outcome = "failed"
+        elif scheduled:
+            outcome = "scheduled"
+        else:
+            outcome = "skipped"
         results.append(
             ScheduledResult(
                 candidate_id=candidate.id,
@@ -381,6 +391,7 @@ def schedule_leftovers(
                 target=target,
                 outcome=outcome,
                 items=scheduled,
+                failed=failed,
                 errors=tuple(errors),
             )
         )
@@ -393,7 +404,7 @@ def _regular_files(root: str) -> Iterator[str]:
         info = os.stat(root, follow_symlinks=False)
     except FileNotFoundError:
         return
-    if _is_reparse_stat(info):
+    if _is_reparse(info):
         return
     if not stat.S_ISDIR(info.st_mode):
         if stat.S_ISREG(info.st_mode):
@@ -404,12 +415,6 @@ def _regular_files(root: str) -> Iterator[str]:
         children = list(entries)
     for entry in children:
         yield from _regular_files(entry.path)
-
-
-def _is_reparse_stat(info: os.stat_result) -> bool:
-    return bool(getattr(info, "st_file_attributes", 0) & 0x400) or stat.S_ISLNK(
-        info.st_mode
-    )
 
 
 def _path_candidates(plan: UninstallPlan) -> tuple[str, ...]:

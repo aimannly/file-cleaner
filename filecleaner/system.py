@@ -21,6 +21,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from . import safety
+
 _PROCESS_QUERY_INFORMATION = 0x0400
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _PROCESS_VM_READ = 0x0010
@@ -32,7 +34,6 @@ _MOVEFILE_DELAY_UNTIL_REBOOT = 0x00000004
 _APPX_TIMEOUT = 120.0
 _TASK_TIMEOUT = 120.0
 _SERVICES_ROOT = r"SYSTEM\CurrentControlSet\Services"
-_CONTROL_CHARS = re.compile(r"[\x00-\x1f]")
 _TASK_COMMENT = re.compile(r"<!--\s*(\\[^<>\r\n]+?)\s*-->")
 _XML_DECLARATION = re.compile(r"^\s*<\?xml[^>]*\?>\s*", re.IGNORECASE)
 
@@ -80,6 +81,15 @@ _REGISTRY_HIVES = {
     "HKCR": winreg.HKEY_CLASSES_ROOT,
     "HKU": winreg.HKEY_USERS,
     "HKCC": winreg.HKEY_CURRENT_CONFIG,
+}
+
+# ``reg.exe`` accepts predeclared root abbreviations only for these five hives.
+_REG_EXE_HIVES = {
+    "HKCU": "HKCU",
+    "HKLM": "HKLM",
+    "HKCR": "HKCR",
+    "HKU": "HKU",
+    "HKCC": "HKCC",
 }
 
 _DLLS: dict[str, ctypes.WinDLL] = {}
@@ -229,6 +239,8 @@ class SystemApi(Protocol):
 
     def catroot2_path(self) -> str: ...
 
+    def rename_path(self, source: str, destination: str) -> None: ...
+
     def uninstall_entries(self) -> UninstallScan: ...
 
     def appx_packages(self) -> AppxScan: ...
@@ -287,12 +299,45 @@ def _open_registry_key(key: str, access: int):
 
 
 def _reg_exe_key(key: str) -> str:
-    """Convert ``HKLM:\\Software\\...`` to the ``HKLM\\Software`` form reg.exe wants."""
+    """Convert ``HKLM:\\Software\\...`` to the ``HKLM\\Software`` form reg.exe wants.
+
+    All five predeclared roots supported by :func:`_open_registry_key` map to the
+    abbreviations ``reg.exe`` understands, so a key readable through ``winreg``
+    is also exported/deletable through ``reg.exe``.
+    """
     drive, separator, subkey = key.strip().partition(":")
     hive = drive.strip().upper()
-    if hive not in ("HKLM", "HKCU") or not separator or not subkey.strip("\\"):
+    if hive not in _REG_EXE_HIVES or not separator or not subkey.strip("\\"):
         raise ValueError(f"unsupported registry path: {key}")
-    return f"{hive}\\{subkey.lstrip('\\')}"
+    return f"{_REG_EXE_HIVES[hive]}\\{subkey.lstrip('\\')}"
+
+
+def _windows_root() -> str:
+    """Absolute ``%SystemRoot%`` path taken from the environment, not from ``PATH``."""
+    return os.environ.get("SystemRoot") or os.environ.get("WINDIR") or r"C:\Windows"
+
+
+def _resolve_tool(file: str) -> str:
+    """Return the absolute path of a bare Windows utility name.
+
+    Every tool this module runs lives in ``%SystemRoot%`` (``explorer.exe``),
+    ``%SystemRoot%\\System32`` (``reg.exe``, ``schtasks.exe``, ``wevtutil.exe``,
+    ``taskkill.exe``, ``sc.exe``), or ``System32\\WindowsPowerShell\\v1.0``
+    (``powershell.exe``). Resolving here keeps the injectable command names
+    readable while the process spawn never searches the user's ``PATH``. Names
+    that already include a directory are returned unchanged.
+    """
+    if not file or os.sep in file or (os.altsep and os.altsep in file):
+        return file
+    root = _windows_root()
+    for candidate in (
+        os.path.join(root, "System32", file),
+        os.path.join(root, "System32", "WindowsPowerShell", "v1.0", file),
+        os.path.join(root, file),
+    ):
+        if os.path.isfile(candidate):
+            return candidate
+    return file
 
 
 class WindowsSystemApi:
@@ -305,24 +350,12 @@ class WindowsSystemApi:
         self, file: str, args: tuple[str, ...], timeout: float
     ) -> CommandResult:
         try:
-            completed = subprocess.run(
-                [file, *args],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-                creationflags=_CREATE_NO_WINDOW,
-                check=False,
-            )
+            code, stdout, stderr = _run_command_bytes(file, args, timeout)
         except subprocess.TimeoutExpired as exc:
             raise SystemCallError(f"{file}: timed out after {timeout:.0f}s") from exc
-        return CommandResult(
-            completed.returncode,
-            completed.stdout or "",
-            completed.stderr or "",
-        )
+        except OSError as exc:
+            raise SystemCallError(f"{file}: {exc}") from exc
+        return CommandResult(code, _decode_console(stdout), _decode_console(stderr))
 
     def start_task(self, full_name: str) -> None:
         code = self.run_command("schtasks.exe", ("/Run", "/TN", full_name), 120.0)
@@ -365,8 +398,11 @@ class WindowsSystemApi:
             )
 
     def delete_registry_value(self, key: str, name: str) -> None:
-        with _open_registry_key(key, winreg.KEY_SET_VALUE) as handle:
-            winreg.DeleteValue(handle, name)
+        try:
+            with _open_registry_key(key, winreg.KEY_SET_VALUE) as handle:
+                winreg.DeleteValue(handle, name)
+        except OSError as exc:
+            raise SystemCallError(f"{key}\\{name}: {exc}") from exc
 
     def clear_event_log(self, name: str) -> None:
         code = self.run_command("wevtutil.exe", ("cl", name), 120.0)
@@ -483,19 +519,26 @@ class WindowsSystemApi:
         return False
 
     def stop_explorer(self) -> None:
-        code = self.run_command("taskkill.exe", ("/F", "/IM", "explorer.exe"), 60.0)
+        code = self.run_command(
+            "taskkill.exe", ("/F", "/IM", "explorer.exe"), 60.0
+        )
         if code not in (0, 128):
             raise SystemCallError(f"taskkill.exe exit code {code}")
 
     def start_explorer(self) -> None:
         try:
-            subprocess.Popen(["explorer.exe"], close_fds=True)
+            subprocess.Popen([_resolve_tool("explorer.exe")], close_fds=True)
         except OSError as exc:
             raise SystemCallError(f"explorer.exe: {exc}") from exc
 
     def catroot2_path(self) -> str:
-        root = os.environ.get("SystemRoot", r"C:\Windows")
-        return os.path.join(root, "System32", "catroot2")
+        return os.path.join(_windows_root(), "System32", "catroot2")
+
+    def rename_path(self, source: str, destination: str) -> None:
+        try:
+            os.rename(source, destination)
+        except OSError as exc:
+            raise SystemCallError(f"{source}: {exc}") from exc
 
     def uninstall_entries(self) -> UninstallScan:
         entries: list[UninstallEntry] = []
@@ -622,15 +665,15 @@ class WindowsSystemApi:
         # A failed query is not proof of absence: access can be denied too.
         # Fall back to the full task dump before concluding the task is gone.
         scan = self.scheduled_tasks()
-        if scan.entries:
-            return any(
-                entry.name.casefold() == task.casefold()
-                for entry in scan.entries
+        if any(entry.name.casefold() == task.casefold() for entry in scan.entries):
+            return True
+        if scan.warnings:
+            # That dump failed as well, so absence still cannot be proven.
+            detail = (result.stderr or result.stdout).strip()
+            raise SystemCallError(
+                f"schtasks /Query /TN {task} exit code {result.code}: {detail}"
             )
-        detail = (result.stderr or result.stdout).strip()
-        raise SystemCallError(
-            f"schtasks /Query /TN {task} exit code {result.code}: {detail}"
-        )
+        return False
 
     def delete_service(self, name: str) -> None:
         service = _valid_service_name(name)
@@ -654,7 +697,7 @@ class WindowsSystemApi:
 
     def schedule_delete_on_reboot(self, path: str) -> None:
         text = (path or "").strip()
-        if not text or not os.path.isabs(text) or _CONTROL_CHARS.search(text):
+        if not text or not os.path.isabs(text) or safety.CONTROL_CHARS.search(text):
             raise ValueError(f"invalid path for reboot deletion: {path!r}")
         kernel32 = _dll("kernel32")
         kernel32.MoveFileExW.argtypes = [
@@ -695,7 +738,7 @@ def _valid_service_name(name: str) -> str:
         or text in (".", "..")
         or "\\" in text
         or "/" in text
-        or _CONTROL_CHARS.search(text)
+        or safety.CONTROL_CHARS.search(text)
     ):
         raise ValueError(f"invalid service name: {name!r}")
     return text
@@ -703,7 +746,7 @@ def _valid_service_name(name: str) -> str:
 
 def _valid_task_name(name: str) -> str:
     text = (name or "").strip()
-    if not text.startswith("\\") or text == "\\" or _CONTROL_CHARS.search(text):
+    if not text.startswith("\\") or text == "\\" or safety.CONTROL_CHARS.search(text):
         raise ValueError(f"invalid task name: {name!r}")
     parts = text.split("\\")
     if any(part in ("", ".", "..") for part in parts[1:]):
@@ -771,7 +814,7 @@ def _run_command_bytes(
     file: str, args: tuple[str, ...], timeout: float
 ) -> tuple[int, bytes, bytes]:
     completed = subprocess.run(
-        [file, *args],
+        [_resolve_tool(file), *args],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         timeout=timeout,
@@ -786,7 +829,7 @@ def _run_powershell_capture(
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
-            "powershell.exe",
+            _resolve_tool("powershell.exe"),
             "-NoProfile",
             "-NonInteractive",
             "-ExecutionPolicy",

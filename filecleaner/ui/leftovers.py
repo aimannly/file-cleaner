@@ -8,6 +8,7 @@ item as OK, skipped, or failed. Shredding is opt-in per path item.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from rich.text import Text
 from textual import work
@@ -35,6 +36,9 @@ from ..uninstall import UninstallPlan
 from ..uninstaller import DEFAULT_UNINSTALL_TIMEOUT, attempt_restore
 from .dialogs import ConfirmScreen, RestoreFailedScreen
 from .help import HelpScreen
+
+if TYPE_CHECKING:
+    from ..system import SystemApi
 
 _MAX_ERRORS = 2
 
@@ -109,7 +113,7 @@ class LeftoversScreen(Screen[None]):
         )
         self._sync_actions()
         self._set_status(t(language, "leftovers_scanning"))
-        self._scan_worker()
+        self._scan_worker(self.plan, self.environment.system_api())
 
     @work(
         thread=True,
@@ -117,9 +121,10 @@ class LeftoversScreen(Screen[None]):
         group="fc-leftovers",
         exit_on_error=False,
     )
-    def _scan_worker(self) -> None:
+    def _scan_worker(self, plan: UninstallPlan, api: SystemApi) -> None:
+        """Scan using only main-thread snapshots passed in as arguments."""
         try:
-            scan = scan_leftovers(self.plan, self.environment.system_api())
+            scan = scan_leftovers(plan, api)
         except Exception as exc:  # noqa: BLE001 - surface a broken scan honestly
             self._thread_call(self._scan_failed, str(exc))
             return
@@ -396,7 +401,11 @@ class LeftoversScreen(Screen[None]):
         self._set_status(
             t(self.app.language, "leftovers_schedule_status")
         )
-        self._schedule_worker()
+        self._schedule_worker(
+            self.scan,
+            frozenset(self.selected),
+            self.environment.system_api(),
+        )
 
     @work(
         thread=True,
@@ -404,17 +413,18 @@ class LeftoversScreen(Screen[None]):
         group="fc-leftovers",
         exit_on_error=False,
     )
-    def _schedule_worker(self) -> None:
+    def _schedule_worker(
+        self,
+        scan: LeftoverScan | None,
+        selected: frozenset[str],
+        api: SystemApi,
+    ) -> None:
+        """Schedule using immutable snapshots captured on the main thread."""
         try:
-            scan = self.scan
             if scan is None:
                 outcome = ScheduleOutcome(aborted="leftover scan is unavailable")
             else:
-                outcome = schedule_leftovers(
-                    scan,
-                    self.selected,
-                    self.environment.system_api(),
-                )
+                outcome = schedule_leftovers(scan, selected, api)
         except Exception as exc:  # noqa: BLE001 - report a broken schedule
             outcome = ScheduleOutcome(aborted=str(exc) or exc.__class__.__name__)
         self._thread_call(self._schedule_finished, outcome)
@@ -425,13 +435,16 @@ class LeftoversScreen(Screen[None]):
         self.schedule = outcome
         self.phase = "scheduled"
         for result in outcome.results:
-            if result.outcome in ("scheduled", "failed") and result.items:
+            if result.outcome in ("scheduled", "partial") and result.items:
                 self.scheduled.add(result.candidate_id)
         self.selected.clear()
         self._sync_actions()
         if outcome.aborted:
             title_key = "leftovers_schedule_aborted_title"
             style = "bold red"
+        elif any(result.outcome == "partial" for result in outcome.results):
+            title_key = "leftovers_schedule_partial_title"
+            style = "bold yellow"
         elif any(result.outcome == "scheduled" for result in outcome.results):
             title_key = "leftovers_schedule_done_title"
             style = "bold yellow"
@@ -469,6 +482,21 @@ class LeftoversScreen(Screen[None]):
                     + "\n",
                     style="green",
                 )
+                continue
+            if result.outcome == "partial":
+                body.append(
+                    t(
+                        language,
+                        "leftovers_schedule_partial_fmt",
+                        result.target,
+                        result.items,
+                        result.failed,
+                    )
+                    + "\n",
+                    style="yellow",
+                )
+                for error in result.errors[:_MAX_ERRORS]:
+                    body.append("  " + error + "\n", style="red")
                 continue
             if result.outcome == "skipped":
                 body.append(
@@ -513,7 +541,7 @@ class LeftoversScreen(Screen[None]):
         self.query_one("#leftovers", OptionList).clear_options()
         self._sync_actions()
         self._set_status(t(self.app.language, "leftovers_scanning"))
-        self._scan_worker()
+        self._scan_worker(self.plan, self.environment.system_api())
 
     def action_delete(self) -> None:
         if self.phase != "list":
@@ -618,7 +646,13 @@ class LeftoversScreen(Screen[None]):
             Text(t(self.app.language, "leftovers_delete_title"), style="bold")
         )
         self._set_status(t(self.app.language, "leftovers_delete_status"))
-        self._delete_worker()
+        self._delete_worker(
+            self.scan,
+            frozenset(self.selected),
+            frozenset(self.shred),
+            self.environment.system_api(),
+            self.backup_dir,
+        )
 
     @work(
         thread=True,
@@ -626,18 +660,25 @@ class LeftoversScreen(Screen[None]):
         group="fc-leftovers",
         exit_on_error=False,
     )
-    def _delete_worker(self) -> None:
+    def _delete_worker(
+        self,
+        scan: LeftoverScan | None,
+        selected: frozenset[str],
+        shred: frozenset[str],
+        api: SystemApi,
+        backup_dir: Path,
+    ) -> None:
+        """Delete using only immutable snapshots captured on the main thread."""
         try:
-            scan = self.scan
             if scan is None:
                 outcome = CleanupOutcome(aborted="leftover scan is unavailable")
             else:
                 outcome = delete_leftovers(
                     scan,
-                    self.selected,
-                    self.shred,
-                    self.environment.system_api(),
-                    backup_dir=self.backup_dir,
+                    selected,
+                    shred,
+                    api,
+                    backup_dir=backup_dir,
                     passes=3,
                 )
         except Exception as exc:  # noqa: BLE001 - report a broken cleanup

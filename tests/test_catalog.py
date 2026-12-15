@@ -18,8 +18,8 @@ from filecleaner.models import KIND_SPECS, OperationKind, Safety
 
 # Port fidelity: counts from the legacy JunkCleaner catalog.
 EXPECTED_CATEGORY_SIZES = (8, 3, 5, 7, 6, 8, 6, 9)
-EXPECTED_SAFETY = {Safety.VERY_SAFE: 27, Safety.SAFE: 16, Safety.ADVANCED: 9}
-EXPECTED_PRESETS = {"daily": 17, "gaming": 14, "deep": 41, "dev": 18}
+EXPECTED_SAFETY = {Safety.VERY_SAFE: 26, Safety.SAFE: 16, Safety.ADVANCED: 10}
+EXPECTED_PRESETS = {"daily": 16, "gaming": 14, "deep": 40, "dev": 18}
 
 
 def test_catalog_validates() -> None:
@@ -59,9 +59,19 @@ def test_presets_match_legacy_selection_sizes() -> None:
 
 def test_safe_option_ids_excludes_advanced() -> None:
     safe = safe_option_ids()
-    assert len(safe) == 43
+    assert len(safe) == 42
     advanced = {option.id for option in ALL_OPTIONS if option.safety is Safety.ADVANCED}
     assert not advanced & set(safe)
+
+
+def test_chkdsk_recovery_files_require_advanced_opt_in() -> None:
+    option = get_option("chkdsk_files")
+    assert option.safety is Safety.ADVANCED
+    assert not option.presets
+    assert "chkdsk_files" not in safe_option_ids()
+    assert all(
+        "chkdsk_files" not in preset_option_ids(preset.id) for preset in PRESETS
+    )
 
 
 def test_get_option_and_unknown_id() -> None:

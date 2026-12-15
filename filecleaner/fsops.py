@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 from dataclasses import dataclass, field
 
 _FILE_ATTRIBUTE_REPARSE_POINT = 0x400
@@ -56,6 +57,25 @@ def _describe(path: str, exc: OSError) -> str:
     return f"{path}: {exc.strerror or exc}"
 
 
+def _norm_path(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _runtime_path() -> str | None:
+    """Return the PyInstaller one-file extraction root, when running frozen."""
+    runtime = getattr(sys, "_MEIPASS", None)
+    return _norm_path(str(runtime)) if runtime else None
+
+
+def _within(path: str, root: str) -> bool:
+    return path == root or path.startswith(root + os.sep)
+
+
+def _inside_runtime(path: str) -> bool:
+    runtime = _runtime_path()
+    return runtime is not None and _within(_norm_path(path), runtime)
+
+
 def measure(path: str) -> RemovalStats:
     """Count entries and bytes under *path* without following reparse points."""
     stats = RemovalStats()
@@ -85,6 +105,10 @@ def measure(path: str) -> RemovalStats:
 
 def remove(path: str, dry_run: bool) -> RemovalStats:
     """Remove *path* (recursively) or, in dry-run, measure what would go."""
+    if _inside_runtime(path):
+        stats = RemovalStats()
+        stats.add_error(f"{path}: refusing to delete the running application bundle")
+        return stats
     if dry_run:
         return measure(path)
 
@@ -132,13 +156,31 @@ def clear_folder(path: str, dry_run: bool) -> RemovalStats:
     """Delete the contents of *path*, keeping the folder itself."""
     stats = RemovalStats()
     try:
+        info = _lstat(path)
+    except OSError as exc:
+        stats.add_error(_describe(path, exc))
+        return stats
+    if _is_reparse(info):
+        stats.add_error(f"{path}: refusing to clear a reparse point")
+        return stats
+    if not stat.S_ISDIR(info.st_mode):
+        stats.add_error(f"{path}: refusing to clear a non-directory")
+        return stats
+    if _inside_runtime(path):
+        stats.add_error(f"{path}: refusing to clear the running application bundle")
+        return stats
+
+    try:
         with os.scandir(path) as entries:
             children = list(entries)
     except OSError as exc:
         stats.add_error(_describe(path, exc))
         return stats
 
+    runtime = _runtime_path()
     for entry in children:
+        if runtime is not None and _within(_norm_path(entry.path), runtime):
+            continue
         stats.merge(remove(entry.path, dry_run=dry_run))
     return stats
 

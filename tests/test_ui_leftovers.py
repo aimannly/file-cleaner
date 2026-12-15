@@ -4,9 +4,8 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from rich.text import Text
 from textual.pilot import Pilot
-from textual.widgets import Checkbox, OptionList, Static
+from textual.widgets import OptionList, Static
 
 from filecleaner.engine import Environment
 from filecleaner.system import UninstallEntry, UninstallScan
@@ -16,6 +15,9 @@ from filecleaner.ui.leftovers import LeftoversScreen
 from filecleaner.ui.uninstall import UninstallScreen
 from filecleaner.uninstall import UninstallPlan
 from tests.support import FakeRestorePoints, FakeServices, FakeSystem
+from tests.support import ack_confirm as _ack_confirm
+from tests.support import plain as _plain
+from tests.support import settle as _settle
 
 Scenario = Callable[[FileCleanerApp, Pilot], Awaitable[None]]
 
@@ -50,23 +52,6 @@ async def _run_app(
         await scenario(app, pilot)
 
 
-def _plain(widget: Static) -> str:
-    content = widget.content
-    if isinstance(content, Text):
-        return content.plain
-    return str(content)
-
-
-async def _settle(app: FileCleanerApp, pilot: Pilot) -> None:
-    for _ in range(100):
-        if not app.workers:
-            await pilot.pause()
-            return
-        await app.workers.wait_for_complete()
-        await pilot.pause()
-    raise AssertionError("workers did not finish")
-
-
 async def _open_leftovers(
     app: FileCleanerApp,
     pilot: Pilot,
@@ -93,17 +78,6 @@ def _leftover_copy(install: Path, key: str = "") -> tuple[Path, str]:
     (install / "cache").mkdir()
     (install / "cache" / "data.bin").write_bytes(b"y" * 16)
     return install, key
-
-
-async def _ack_confirm(pilot: Pilot) -> ConfirmScreen:
-    modal = pilot.app.screen
-    assert isinstance(modal, ConfirmScreen)
-    await pilot.click("#info-ack")
-    await pilot.pause()
-    await pilot.click("#info-ok")
-    await pilot.pause()
-    return modal
-
 
 async def _delete_settle(app: FileCleanerApp, pilot: Pilot) -> None:
     await pilot.press("d")

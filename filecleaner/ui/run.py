@@ -48,6 +48,22 @@ _SAFETY_STYLES = {
 }
 
 
+def _with_restore_warning(
+    report: RunReport,
+    mode: RunMode,
+    restore_result: RestorePointResult | None,
+    language: str,
+) -> RunReport:
+    """Append a restore-point warning; pure so workers can call it safely."""
+    if mode is not RunMode.REAL or restore_result is None or restore_result.ok:
+        return report
+    warning = (
+        f"{t(language, 'exec_restore_fail')} "
+        f"{t(language, 'run_reason_fmt', restore_result.message)}"
+    )
+    return replace(report, warnings=report.warnings + (warning,))
+
+
 class RunScreen(Screen[None]):
     """One screen that moves through summary, scan, restore, run, and result."""
 
@@ -555,6 +571,8 @@ class RunScreen(Screen[None]):
         self._thread_call(self._restore_finished, result)
 
     def _restore_finished(self, result: RestorePointResult) -> None:
+        if not self.is_current:
+            return
         self.restore_result = result
         if result.ok:
             self._start_cleanup()
@@ -581,12 +599,25 @@ class RunScreen(Screen[None]):
         self._set_phase("running")
         self._prepare_running_ui()
         self._completed_labels.clear()
-        self._cleanup_worker()
+        self._cleanup_worker(
+            self.plan,
+            self.mode,
+            self.environment,
+            self._disk_provider(),
+            self.report_dir,
+            self.app.language,
+            self.restore_result,
+        )
 
-    def _disk_snapshot(self) -> DiskSpace | None:
+    def _disk_provider(self):
         provider = self.disk_provider
         if provider is None:
             provider = self.app.disk_provider
+        return provider
+
+    def _disk_snapshot(self, provider=None) -> DiskSpace | None:
+        if provider is None:
+            provider = self._disk_provider()
         try:
             return provider(system_drive_root())
         except OSError:
@@ -602,7 +633,7 @@ class RunScreen(Screen[None]):
         self._set_phase("scan")
         self._prepare_running_ui()
         self._completed_labels.clear()
-        self._scan_worker()
+        self._scan_worker(self.plan, self.environment)
 
     @work(
         thread=True,
@@ -610,11 +641,12 @@ class RunScreen(Screen[None]):
         group="fc-run",
         exit_on_error=False,
     )
-    def _scan_worker(self) -> None:
+    def _scan_worker(self, plan: CleanupPlan, environment: Environment) -> None:
+        """Estimate with snapshots captured on the main thread."""
         try:
             estimate = estimate_plan(
-                self.plan,
-                env=self.environment,
+                plan,
+                env=environment,
                 on_progress=self._on_progress_thread,
             )
         except Exception as exc:  # noqa: BLE001 - surface scan failures honestly
@@ -623,10 +655,14 @@ class RunScreen(Screen[None]):
         self._thread_call(self._scan_finished, estimate)
 
     def _scan_finished(self, estimate: RunReport) -> None:
+        if not self.is_current:
+            return
         self.estimate = estimate
         self._show_summary()
 
     def _scan_failed(self, message: str) -> None:
+        if not self.is_current:
+            return
         self.estimate = None
         self._show_summary()
         self.notify(
@@ -661,49 +697,45 @@ class RunScreen(Screen[None]):
         group="fc-run",
         exit_on_error=False,
     )
-    def _cleanup_worker(self) -> None:
+    def _cleanup_worker(
+        self,
+        plan: CleanupPlan,
+        mode: RunMode,
+        environment: Environment,
+        disk_provider,
+        report_dir: Path,
+        language: str,
+        restore_result: RestorePointResult | None,
+    ) -> None:
+        """Run with immutable snapshots captured on the main thread."""
         try:
-            disk_before = self._disk_snapshot()
+            disk_before = self._disk_snapshot(disk_provider)
             report = run_plan(
-                self.plan,
-                self.mode,
-                env=self.environment,
+                plan,
+                mode,
+                env=environment,
                 on_progress=self._on_progress_thread,
             )
-            disk_after = self._disk_snapshot()
+            disk_after = self._disk_snapshot(disk_provider)
             report = replace(
                 report, disk_before=disk_before, disk_after=disk_after
             )
-            report = self._with_restore_warning(report)
-            paths, error = self._write_reports(report)
+            report = _with_restore_warning(report, mode, restore_result, language)
+            paths, error = self._write_reports(report, report_dir, language)
         except Exception as exc:  # noqa: BLE001 - report a broken run honestly
             self._thread_call(self._cleanup_failed, str(exc))
             return
         self._thread_call(self._cleanup_finished, report, paths, error)
 
-    def _with_restore_warning(self, report: RunReport) -> RunReport:
-        if (
-            self.mode is not RunMode.REAL
-            or self.restore_result is None
-            or self.restore_result.ok
-        ):
-            return report
-        language = self.app.language
-        warning = (
-            f"{t(language, 'exec_restore_fail')} "
-            f"{t(language, 'run_reason_fmt', self.restore_result.message)}"
-        )
-        return replace(report, warnings=report.warnings + (warning,))
-
     def _write_reports(
-        self, report: RunReport
+        self, report: RunReport, report_dir: Path, language: str
     ) -> tuple[tuple[Path, ...], str | None]:
         try:
-            self.report_dir.mkdir(parents=True, exist_ok=True)
+            report_dir.mkdir(parents=True, exist_ok=True)
             paths = write_report(
                 report,
-                self.report_dir,
-                self.app.language,
+                report_dir,
+                language,
                 formats=_REPORT_FORMATS,
             )
         except (OSError, ValueError) as exc:
@@ -723,6 +755,8 @@ class RunScreen(Screen[None]):
             pass
 
     def _progress_update(self, event: ProgressEvent) -> None:
+        if not self.is_current:
+            return
         language = self.app.language
         name = self._option_name(event.option_id)
         self._completed_labels.append(name)
@@ -746,6 +780,8 @@ class RunScreen(Screen[None]):
         paths: tuple[Path, ...],
         error: str | None,
     ) -> None:
+        if not self.is_current:
+            return
         self.report = report
         self.report_paths = paths
         self.report_error = error
@@ -756,6 +792,8 @@ class RunScreen(Screen[None]):
         self._render_result()
 
     def _cleanup_failed(self, message: str) -> None:
+        if not self.is_current:
+            return
         self.error = message
         self.report = None
         self.report_paths = ()

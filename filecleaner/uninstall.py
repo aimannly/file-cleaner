@@ -15,10 +15,11 @@ import subprocess
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from . import safety
+
 if TYPE_CHECKING:
     from .system import SystemApi, UninstallEntry
 
-_CONTROL_CHARS = re.compile(r"[\x00-\x1f]")
 _SHELL_METACHARS = frozenset("&|<>^%!")
 _REJECTED_EXECUTABLES = frozenset(
     {
@@ -121,7 +122,7 @@ def split_command_line(raw: str) -> tuple[str, ...]:
     text = (raw or "").strip()
     if not text:
         return ()
-    if _CONTROL_CHARS.search(text):
+    if safety.CONTROL_CHARS.search(text):
         raise CommandParseError("command line contains control characters")
 
     args: list[str] = []
@@ -195,14 +196,44 @@ def plan_uninstall(program: InstalledProgram) -> UninstallPlan:
     if program.source != "registry":
         raise UninstallError("Appx packages cannot be uninstalled by this path.")
 
-    raw, quiet = _select_raw_command(program)
-    for char in raw:
+    normal = program.uninstall_string.strip()
+    quiet = program.quiet_uninstall_string.strip()
+    candidates: list[tuple[str, bool]] = []
+    if normal:
+        candidates.append((normal, False))
+    if quiet and quiet != normal:
+        candidates.append((quiet, True))
+    if not candidates:
+        raise UninstallError("no uninstall command is registered for this program")
+
+    failures: list[str] = []
+    for raw, is_quiet in candidates:
+        try:
+            return _plan_from_raw(program, raw, is_quiet)
+        except (UninstallError, CommandParseError) as exc:
+            failures.append(str(exc))
+            if len(candidates) == 1:
+                raise
+    raise UninstallError(
+        "UninstallString rejected: "
+        + failures[0]
+        + "; QuietUninstallString rejected: "
+        + failures[1]
+    )
+
+
+def _plan_from_raw(
+    program: InstalledProgram, raw: str, quiet: bool
+) -> UninstallPlan:
+    """Validate one candidate command after expanding environment variables."""
+    expanded = _expand_environment(raw)
+    for char in expanded:
         if char in _SHELL_METACHARS:
             raise UninstallError(
                 f"uninstall command contains shell metacharacter {char!r}"
             )
 
-    spec = parse_command(raw)
+    spec = parse_command(expanded)
     if spec is None:
         raise UninstallError("uninstall command is empty")
 
@@ -222,7 +253,7 @@ def plan_uninstall(program: InstalledProgram) -> UninstallPlan:
             name=program.name,
             file="msiexec.exe",
             args=("/x", guid),
-            raw=raw,
+            raw=expanded,
             registry_key=registry_key,
             normalized=True,
             quiet=quiet,
@@ -233,21 +264,28 @@ def plan_uninstall(program: InstalledProgram) -> UninstallPlan:
         name=program.name,
         file=spec.file,
         args=spec.args,
-        raw=raw,
+        raw=expanded,
         registry_key=registry_key,
         quiet=quiet,
         install_location=program.install_location,
     )
 
 
-def _select_raw_command(program: InstalledProgram) -> tuple[str, bool]:
-    normal = program.uninstall_string.strip()
-    if normal:
-        return normal, False
-    quiet = program.quiet_uninstall_string.strip()
-    if quiet:
-        return quiet, True
-    raise UninstallError("no uninstall command is registered for this program")
+def _expand_environment(raw: str) -> str:
+    """Expand ``%NAME%`` variables; unknown names are left for validation."""
+
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        value = os.environ.get(name)
+        if value is None:
+            folded = name.casefold()
+            for key, candidate in os.environ.items():
+                if key.casefold() == folded:
+                    value = candidate
+                    break
+        return match.group(0) if value is None else value
+
+    return re.sub(r"%([^%]+)%", replace, raw)
 
 
 def _msi_uninstall_guid(args: tuple[str, ...]) -> str:

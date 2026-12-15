@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+from pathlib import Path
 
 import pytest
 
@@ -131,6 +132,33 @@ def test_delete_registry_tree_invokes_reg_exe_delete(
     ]
 
 
+def test_registry_commands_accept_all_predeclared_hives(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``reg.exe`` understands HKCR/HKU/HKCC too, so winreg and reg.exe agree."""
+    api = system.WindowsSystemApi()
+    calls: list[tuple[str, tuple[str, ...], float]] = []
+
+    def fake_capture(
+        file: str, args: tuple[str, ...], timeout: float
+    ) -> system.CommandResult:
+        calls.append((file, args, timeout))
+        return system.CommandResult(0)
+
+    monkeypatch.setattr(api, "run_capture", fake_capture)
+
+    for hive in ("HKCR", "HKU", "HKCC"):
+        api.registry_export(
+            rf"{hive}:\Software\App", str(tmp_path / f"{hive}.reg")
+        )
+
+    assert [args[1] for _, args, _ in calls] == [
+        r"HKCR\Software\App",
+        r"HKU\Software\App",
+        r"HKCC\Software\App",
+    ]
+
+
 def test_registry_commands_reject_unsupported_hives(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -142,8 +170,8 @@ def test_registry_commands_reject_unsupported_hives(
     )
 
     with pytest.raises(ValueError, match="unsupported registry path"):
-        api.registry_export(
-            r"HKCR:\Software\App", str(tmp_path / "backup.reg")
-        )
+        api.registry_export(r"HKXX:\Software\App", str(tmp_path / "backup.reg"))
     with pytest.raises(ValueError, match="unsupported registry path"):
-        api.delete_registry_tree(r"HKCR:\Software\App")
+        api.delete_registry_tree(r"HKXX:\Software\App")
+    with pytest.raises(ValueError, match="unsupported registry path"):
+        api.registry_export("Software\\App", str(tmp_path / "backup.reg"))
