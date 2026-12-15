@@ -120,6 +120,16 @@ class RunScreen(Screen[None]):
     def on_mount(self) -> None:
         self._show_summary()
 
+    def on_screen_resume(self) -> None:
+        """Drop stale cosmetic press effects when this screen becomes active.
+
+        Textual's Button ignores a new activation while its ``-active`` flash
+        class is still present. Returning here (Esc, closing a dialog) and
+        immediately pressing the same button would otherwise be swallowed.
+        """
+        for button in self.query(Button):
+            button.remove_class("-active")
+
     def _option_name(self, option_id: str) -> str:
         if option_id == CUSTOM_FOLDER_ID:
             return t(self.app.language, "menu_custom")

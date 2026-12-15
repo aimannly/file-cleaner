@@ -199,6 +199,37 @@ def test_real_run_requires_active_confirmation(tmp_path: Path) -> None:
     asyncio.run(_run_app(tmp_path, scenario, restore_points=restore))
 
 
+def test_reenter_after_cancel_ignores_stale_button_flash(tmp_path: Path) -> None:
+    """Esc then Enter must reopen the dialog even while the flash lingers.
+
+    Textual's Button ignores activation while its cosmetic ``-active`` class is
+    still set. A long flash reproduces the race that used to swallow the
+    second Enter.
+    """
+
+    async def scenario(app: FileCleanerApp, pilot: Pilot) -> None:
+        _add_selection(app, "flush_dns")
+        run = await _open_run(app, pilot, "r")
+        start = run.query_one("#run-start", Button)
+        # Keep the cosmetic flash alive across the whole scenario so the stale
+        # ``-active`` class is still set when Enter is pressed the second time.
+        start.active_effect_duration = 5.0
+
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, ActiveConfirmScreen)
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.screen is run
+        assert not start.has_class("-active")
+
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, ActiveConfirmScreen)
+
+    asyncio.run(_run_app(tmp_path, scenario))
+
+
 def test_advanced_options_require_typed_confirmation(tmp_path: Path) -> None:
     restore = FakeRestorePoints()
 
