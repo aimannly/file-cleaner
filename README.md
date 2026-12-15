@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml"><img src="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="https://github.com/aimannly/file-cleaner/releases/latest"><img src="https://img.shields.io/github/v/release/aimannly/file-cleaner?display_name=tag" alt="Latest release"></a>
-  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.1"><img src="https://img.shields.io/badge/version-1.2.1-blue.svg" alt="Version 1.2.1"></a>
+  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.2"><img src="https://img.shields.io/badge/version-1.2.2-blue.svg" alt="Version 1.2.2"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.12%2B-blue.svg" alt="Python 3.12 or newer"></a>
   <img src="https://img.shields.io/badge/platform-Windows-0078D6.svg" alt="Windows">
@@ -34,7 +34,7 @@ never pretend a failure was a success.
 
 ## Table of contents
 
-- [What's new in v1.2.1](#whats-new-in-v121)
+- [What's new in v1.2.2](#whats-new-in-v122)
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Requirements](#requirements)
@@ -54,29 +54,28 @@ never pretend a failure was a success.
 - [Contributing](#contributing)
 - [License](#license)
 
-## What's new in v1.2.1
+## What's new in v1.2.2
 
-Version 1.2.1 is a hardening release focused on honest failure reporting and
-safer cleanup:
+Version 1.2.2 is a reliability patch focused on the restore-point check and
+run-screen edge cases:
 
-- **Failures stay failures.** A working-set trim that fails for some processes
-  is now reported as a failed result instead of a success with hidden errors.
-- **Service-safe deletion.** If a service that must be stopped cannot be
-  stopped, that option's files are left untouched and every service already
-  stopped is restarted.
-- **No half-applied UI settings.** Theme and language changes roll back when
-  preferences cannot be saved.
-- **Deep trees are safe.** Measurement, shredding, and deletion walk folder
-  trees iteratively, so very deep caches no longer hit Python's recursion limit.
-- **Missing paths are empty, not broken.** A path that disappears during a scan
-  counts as zero items instead of an error, and duplicate custom folders are
-  cleared only once.
-- **One orphan service scan per run.** A failed scan is reported without being
-  retried for every selected service.
-- **Shared exit codes.** DISM and the uninstaller use the same success and
-  restart-required codes (`0`, `3010`, `1641`).
+- **Restore points verified on PowerShell 5.1.** WMI creation times are
+  converted with `ConvertToDateTime` instead of a cast that could fail on
+  Windows PowerShell 5.1.
+- **PowerShell is launched from `%SystemRoot%`.** The restore-point helper no
+  longer relies on a PATH lookup, so a shadowing binary cannot be started.
+- **Run results survive dialogs and tiny terminals.** Worker callbacks keep
+  updating the run screen while it is still on the screen stack, even when an
+  opaque dialog or the terminal-size overlay is on top.
+- **No stacked size overlays.** The "terminal too small" screen is pushed only
+  once, even when another dialog is open.
+- **Mixed scheduling is partial.** If some leftovers are scheduled for reboot
+  and others fail, the result now reads "partially scheduled" instead of
+  success.
+- **Dry-run matches real-run safety.** Explorer cache dry-runs validate every
+  path, so junctions are reported as blocked instead of being measured.
 
-The standalone executable and release archive are built from tag `v1.2.1`, and
+The standalone executable and release archive are built from tag `v1.2.2`, and
 the archive contains only `FileCleaner.exe`.
 
 ## Features
@@ -149,12 +148,12 @@ the archive contains only `FileCleaner.exe`.
 
 ### Standalone executable
 
-1. Open the [v1.2.1 release](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.1)
+1. Open the [v1.2.2 release](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.2)
    (or the [latest release](https://github.com/aimannly/file-cleaner/releases/latest)).
 2. Download `FileCleaner-windows-x64.zip` and extract `FileCleaner.exe`.
 3. Run it from Windows Terminal, PowerShell, or another terminal.
 
-The current release is v1.2.1; run `FileCleaner.exe --version` to confirm. The
+The current release is v1.2.2; run `FileCleaner.exe --version` to confirm. The
 archive contains only the executable (about 14 MB). It is unsigned, so
 Windows SmartScreen may warn on first launch: choose **More info → Run anyway**.
 

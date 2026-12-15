@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml"><img src="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml/badge.svg?branch=main" alt="Status CI"></a>
   <a href="https://github.com/aimannly/file-cleaner/releases/latest"><img src="https://img.shields.io/github/v/release/aimannly/file-cleaner?display_name=tag" alt="Rilis terbaru"></a>
-  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.1"><img src="https://img.shields.io/badge/version-1.2.1-blue.svg" alt="Versi 1.2.1"></a>
+  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.2"><img src="https://img.shields.io/badge/version-1.2.2-blue.svg" alt="Versi 1.2.2"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Lisensi MIT"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.12%2B-blue.svg" alt="Python 3.12 atau lebih baru"></a>
   <img src="https://img.shields.io/badge/platform-Windows-0078D6.svg" alt="Windows">
@@ -35,7 +35,7 @@ kegagalan sebagai keberhasilan.
 
 ## Daftar isi
 
-- [Apa yang baru di v1.2.1](#apa-yang-baru-di-v121)
+- [Apa yang baru di v1.2.2](#apa-yang-baru-di-v122)
 - [Fitur](#fitur)
 - [Tangkapan layar](#tangkapan-layar)
 - [Persyaratan](#persyaratan)
@@ -55,31 +55,29 @@ kegagalan sebagai keberhasilan.
 - [Kontribusi](#kontribusi)
 - [Lisensi](#lisensi)
 
-## Apa yang baru di v1.2.1
+## Apa yang baru di v1.2.2
 
-Versi 1.2.1 adalah rilis hardening yang berfokus pada pelaporan kegagalan yang
-jujur dan pembersihan yang lebih aman:
+Versi 1.2.2 adalah patch keandalan yang berfokus pada pemeriksaan restore
+point dan kasus tepi layar run:
 
-- **Kegagalan tetap kegagalan.** Trim working set yang gagal untuk sebagian
-  proses kini dilaporkan sebagai hasil gagal, bukan sukses dengan error
-  tersembunyi.
-- **Penghapusan aman terhadap service.** Jika service yang harus dihentikan
-  gagal dihentikan, file untuk opsi itu tidak disentuh dan semua service yang
-  sudah berhenti dijalankan kembali.
-- **Pengaturan UI tidak setengah jadi.** Perubahan tema dan bahasa di-rollback
-  bila preferensi gagal disimpan.
-- **Folder sangat dalam tetap aman.** Pengukuran, shredding, dan penghapusan
-  menelusuri pohon folder secara iteratif, sehingga cache yang sangat dalam
-  tidak lagi mencapai batas rekursi Python.
-- **Path yang hilang dianggap kosong, bukan rusak.** Path yang hilang saat
-  pemindaian dihitung sebagai nol item, bukan error, dan folder kustom duplikat
-  hanya dibersihkan sekali.
-- **Satu pemindaian service per run.** Pemindaian orphan yang gagal dilaporkan
-  tanpa diulang untuk setiap service terpilih.
-- **Exit code bersama.** DISM dan uninstaller memakai kode sukses dan
-  restart-required yang sama (`0`, `3010`, `1641`).
+- **Restore point diverifikasi di PowerShell 5.1.** Waktu pembuatan WMI
+  dikonversi dengan `ConvertToDateTime`, bukan cast yang bisa gagal di Windows
+  PowerShell 5.1.
+- **PowerShell dijalankan dari `%SystemRoot%`.** Helper restore point tidak
+  lagi mengandalkan pencarian PATH, sehingga binary lain yang menimpa nama itu
+  tidak ikut dijalankan.
+- **Hasil run tetap tampil di balik dialog dan terminal kecil.** Callback
+  worker tetap memperbarui layar run selama layar itu masih ada di stack,
+  meskipun dialog opaque atau overlay ukuran terminal berada di atasnya.
+- **Overlay ukuran tidak menumpuk.** Layar "terminal terlalu kecil" hanya
+  didorong sekali, bahkan saat dialog lain terbuka.
+- **Penjadwalan campuran dianggap sebagian.** Jika sebagian sisa file berhasil
+  dijadwalkan untuk reboot dan sebagian gagal, hasilnya kini "sebagian
+  dijadwalkan", bukan sukses.
+- **Dry-run setara dengan keamanan real-run.** Dry-run cache Explorer
+  memvalidasi setiap path, sehingga junction dilaporkan diblokir, bukan diukur.
 
-Executable mandiri dan arsip rilis dibangun dari tag `v1.2.1`, dan arsipnya
+Executable mandiri dan arsip rilis dibangun dari tag `v1.2.2`, dan arsipnya
 hanya berisi `FileCleaner.exe`.
 
 ## Fitur
@@ -158,12 +156,12 @@ hanya berisi `FileCleaner.exe`.
 
 ### Executable mandiri
 
-1. Buka [rilis v1.2.1](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.1)
+1. Buka [rilis v1.2.2](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.2)
    (atau [rilis terbaru](https://github.com/aimannly/file-cleaner/releases/latest)).
 2. Unduh `FileCleaner-windows-x64.zip` dan ekstrak `FileCleaner.exe`.
 3. Jalankan dari Windows Terminal, PowerShell, atau terminal lain.
 
-Rilis saat ini adalah v1.2.1; jalankan `FileCleaner.exe --version` untuk
+Rilis saat ini adalah v1.2.2; jalankan `FileCleaner.exe --version` untuk
 memastikannya. Arsip hanya berisi executable (sekitar 14 MB). File ini belum
 ditandatangani, jadi Windows SmartScreen mungkin memperingatkan saat pertama
 dijalankan: pilih **More info → Run anyway**.
