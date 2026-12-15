@@ -1,11 +1,101 @@
-# File Cleaner
+<h1 align="center">File Cleaner</h1>
 
-A Windows junk-file cleaner with a terminal UI built on
-[Textual](https://textual.textualize.io/) and Python 3.12+.
+<p align="center">
+  <strong>A safe, honest Windows junk-file cleaner with a terminal UI.</strong>
+</p>
 
-The cleanup engine is plain Python; the Textual layer only renders state and
-collects confirmation. Dry-run, explicit confirmation, System Restore points,
-and honest reports are built in.
+<p align="center">
+  <a href="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml"><img src="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://github.com/aimannly/file-cleaner/releases/latest"><img src="https://img.shields.io/github/v/release/aimannly/file-cleaner?display_name=tag" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.12%2B-blue.svg" alt="Python 3.12 or newer"></a>
+  <img src="https://img.shields.io/badge/platform-Windows-0078D6.svg" alt="Windows">
+</p>
+
+<p align="center">
+  <strong>English</strong> · <a href="README.id.md">Bahasa Indonesia</a>
+</p>
+
+<p align="center">
+  <img src="images/01-main-100x30.png" alt="File Cleaner main screen" width="900">
+</p>
+
+File Cleaner is a Windows cleanup tool built with Python and
+[Textual](https://textual.textualize.io/). It removes temporary files, caches,
+and logs, uninstalls programs through validated commands, cleans up what
+uninstallers leave behind, and finds orphaned services and scheduled tasks —
+with a dry-run, explicit confirmations, System Restore points, and reports that
+never pretend a failure was a success.
+
+> [!WARNING]
+> File Cleaner deletes files and registry keys. Start with a dry-run and read
+> the summary. Deletion is permanent.
+
+## Table of contents
+
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Requirements](#requirements)
+- [Install](#install)
+  - [Standalone executable](#standalone-executable)
+  - [From source](#from-source)
+- [Usage](#usage)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Cleanup flow](#cleanup-flow)
+- [Programs, leftovers, and orphaned services](#programs-leftovers-and-orphaned-services)
+- [Safety model](#safety-model)
+- [Reports](#reports)
+- [Build a standalone executable](#build-a-standalone-executable)
+- [Development](#development)
+- [Project layout](#project-layout)
+- [Limitations](#limitations)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Features
+
+**Cleanup**
+
+- **52 reviewed targets across 8 categories** with 4 presets for common cases.
+- **Dry-run first.** Press `D` to see exactly what would be removed without
+  touching a file.
+- **No accidental deletion.** A real run requires an explicit acknowledgement,
+  and advanced options require a typed confirmation token.
+- **System Restore points** are created and verified before destructive work.
+  If creation fails, cleanup stops unless you explicitly accept the risk.
+- **Custom folders** are validated before use: absolute paths only, no
+  wildcards, no `..`, no UNC paths, no protected system or profile folders, and
+  no junction/symlink chains.
+- **Selection profiles** save and restore your selection; folders are
+  re-validated when a profile is loaded.
+- **Read-only size scan** before a run, plus free-space changes in the result.
+- **Honest reports** in TXT, CSV, JSON, and standalone HTML.
+
+**Programs, leftovers, and orphans**
+
+- **Installed-programs browser** (`U`) for registry and Appx entries, with
+  filter, refresh, and a dry-run uninstall preview.
+- **Validated uninstall commands.** `UninstallString` is parsed into an argument
+  vector with Windows quoting rules — no shell — and MSI commands are normalized
+  to `msiexec /x {GUID}`.
+- **Leftover cleanup** after an uninstall: install folders and the uninstall
+  registry key, with a `.reg` backup before any key is deleted.
+- **Best-effort 3-pass shredding** for leftover files, with the limitations
+  stated in the UI.
+- **Schedule deletion at the next restart** through `MoveFileExW` for files that
+  are still locked.
+- **Orphaned services and tasks** (`O`): services and scheduled tasks whose
+  target executable is missing, cleaned up with `.reg`/`.xml` backups and
+  post-delete verification.
+- **Backup before delete.** Every destructive step exports its registry key or
+  task XML first and aborts before the first deletion if a backup fails.
+
+**Terminal UI**
+
+- **Themes** with live preview.
+- **Indonesian and English** interface (`L`).
+- **Help overlay** (`?`) that lists every shortcut.
+- **Minimum-size guard** with a readable message below 60x20 cells.
 
 ## Screenshots
 
@@ -21,23 +111,40 @@ The `images/` folder also holds the source `.svg` for each screenshot.
 
 ## Requirements
 
-- Windows 10 or 11
-- Python 3.12 or newer
-- PyInstaller 6.22 or newer (optional, only to build the executable)
-- A terminal of at least 60x20 cells (the UI shows a blocking message below that)
+- Windows 10 or 11.
+- A terminal of at least 60x20 cells; the UI shows a blocking message below that.
+- **Standalone executable:** no Python installation required.
+- **From source:** Python 3.12 or newer and `textual` (installed automatically).
+- **Administrator access** is recommended for system-wide targets, program
+  uninstalls, and service/task cleanup. File Cleaner never elevates itself; it
+  reports an error instead.
+- PyInstaller 6.22 or newer, only to build the executable.
 
 ## Install
 
+### Standalone executable
+
+1. Open the [latest release](https://github.com/aimannly/file-cleaner/releases/latest).
+2. Download `FileCleaner-windows-x64.zip` and extract `FileCleaner.exe`.
+3. Run it from Windows Terminal, PowerShell, or another terminal.
+
+The archive contains only the executable (about 14 MB). It is unsigned, so
+Windows SmartScreen may warn on first launch: choose **More info → Run anyway**.
+
+### From source
+
 ```powershell
+git clone https://github.com/aimannly/file-cleaner.git
+cd file-cleaner
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
 ```
 
-`textual` is the only runtime dependency. `pytest` is installed through the
+`textual` is the only runtime dependency; `pytest` is installed through the
 `dev` extra.
 
-## Run
+## Usage
 
 ```powershell
 python app.py
@@ -47,11 +154,177 @@ file-cleaner
 python -m filecleaner
 ```
 
-Preferences (language, theme, saved selection profiles) are stored in
-`%LOCALAPPDATA%\FileCleaner\prefs.json`. Reports are written to
-`%LOCALAPPDATA%\FileCleaner\reports`.
+Preferences (language, theme, saved profiles) are stored in
+`%LOCALAPPDATA%\FileCleaner\prefs.json`. Reports and registry/task backups are
+written under `%LOCALAPPDATA%\FileCleaner\reports`.
 
-## Build a Windows executable
+## Keyboard shortcuts
+
+**Main screen**
+
+| Key | Action |
+| --- | --- |
+| `Up` / `Down` | Move in the focused list |
+| `Tab` | Switch focus between panes |
+| `Space` / `Enter` | Toggle the highlighted option |
+| `P` | Apply a selection preset |
+| `M` | Selection profiles (apply, save, delete) |
+| `U` | Installed programs |
+| `O` | Orphaned services and tasks |
+| `L` | Switch language (Indonesian / English) |
+| `T` | Choose a theme (live preview) |
+| `A` | Add a custom folder |
+| `Del` | Remove the highlighted custom folder |
+| `D` | Review and start a **dry-run** |
+| `R` | Review and start a **real run** |
+| `?` | Help overlay (close with `Esc`, `?`, or `Q`) |
+| `Q` | Quit |
+| `Esc` | Back / cancel |
+
+**Run summary and results**
+
+| Key | Action |
+| --- | --- |
+| `S` | Scan size (read-only) before running |
+| `Enter` | Start, or continue after a dialog |
+| `O` | Open the reports folder after a completed run |
+| `?` | Help overlay |
+
+**Installed programs**
+
+| Key | Action |
+| --- | --- |
+| `Enter` | Open the selected program's uninstall preview |
+| `F` | Focus the name/publisher filter |
+| `R` | Rescan installed programs |
+| `Esc` | Back |
+| `?` | Help overlay |
+
+In the uninstall preview nothing runs before confirmation. After a successful
+uninstall, press `L` to scan for leftovers.
+
+**Program leftovers**
+
+| Key | Action |
+| --- | --- |
+| `Space` | Select or deselect an item |
+| `X` | Enable or disable 3-pass shredding for the selected folder |
+| `B` | Schedule selected files for deletion at the next restart |
+| `D` | Delete the selected items |
+| `R` | Rescan |
+| `Esc` | Back |
+| `?` | Help overlay |
+
+**Orphaned services and tasks**
+
+| Key | Action |
+| --- | --- |
+| `Space` | Select or deselect an item |
+| `D` | Delete the selected services/tasks |
+| `R` | Rescan |
+| `Esc` | Back |
+| `?` | Help overlay |
+
+The main-screen footer shows the system drive's free space. The run summary
+adds any drives that contain custom folders, and results show the before/after
+snapshot and the free-space change.
+
+## Cleanup flow
+
+1. Select catalog options and/or add custom folders.
+2. Press `D` to preview. The dry-run reports what would be removed without
+   deleting anything.
+3. Press `R` for a real run. You must acknowledge the permanent-deletion
+   warning.
+4. If advanced options are selected, type the requested confirmation token.
+5. A System Restore point is created and verified before deletion. If creation
+   fails, cleanup stops unless you explicitly accept continuing without it.
+6. Results and reports are shown when the run finishes.
+
+Custom folders remove the **contents** of the folder, not the folder itself. A
+top-level folder such as `D:\Temp` requires an extra acknowledgement. Custom
+folders stay in the current session unless you save the selection as a profile
+with `M`.
+
+## Programs, leftovers, and orphaned services
+
+### Installed programs
+
+Press `U` to browse what the registry and Appx report. Registry entries open a
+dry-run preview with the parsed command, publisher, version, size, and install
+location. MSI commands are shown as `msiexec /x {GUID}`. The uninstaller runs
+only after explicit confirmation, and a System Restore point is attempted
+first; if it fails, you are asked before continuing.
+
+After the uninstaller exits, File Cleaner verifies whether the registry entry is
+still present and reports the exit code honestly, including the Windows
+restart-required codes (3010 and 1641). Appx removal is not available yet;
+Appx entries are listed for information only.
+
+### Program leftovers
+
+After a successful uninstall, press `L` to scan the install folder and the
+uninstall registry key that the program left behind. Select what you want to
+remove, then:
+
+- `X` enables **3-pass shredding** for folder items. Shredding overwrites and
+  flushes each file before deleting it, but it cannot guarantee physical erasure
+  on SSDs, copy-on-write filesystems, or journaling/controller caches.
+- `B` schedules regular files for deletion at the next restart with
+  `MoveFileExW`. Folders and registry keys cannot be scheduled this way.
+- `D` deletes the selected items. Every selected registry key is exported to a
+  `.reg` file first; if any backup or re-validation fails, **nothing is
+  deleted**. A restore point is attempted before deletion.
+
+### Orphaned services and tasks
+
+Press `O` to scan services and scheduled tasks whose target executable (or, for
+shared `svchost` services, whose service DLL) is missing. The scan is read-only.
+
+Selected items are backed up before deletion: a `.reg` export for a service key
+and task XML for a scheduled task. If one backup fails, no item is deleted.
+Services are removed with `sc.exe delete`, tasks with `schtasks /Delete /F`, and
+the result is verified afterwards. Task XML backups are UTF-16 with a BOM, the
+format Task Scheduler accepts through `schtasks /Create /XML`.
+
+Service and task deletion requires an elevated terminal. Without it, File
+Cleaner shows a warning and reports the failure instead of pretending to
+succeed.
+
+## Safety model
+
+- Dry-run is read-only.
+- A real run requires an explicit acknowledgement.
+- Advanced options require a typed confirmation token.
+- System Restore point creation is attempted and verified before deletion.
+- Registry keys and task XML are exported before deletion, and a failed backup
+  aborts the whole operation before anything is removed.
+- The app never triggers an elevation/UAC prompt. Options that need
+  Administrator rights fail with an error instead of silently pretending to
+  succeed.
+- Reparse points (junctions/symlinks) are removed as links and never followed,
+  so they cannot redirect a delete elsewhere.
+- Read-only files get one permission retry, like PowerShell's `-Force`.
+- User-supplied folder paths are never interpolated into a shell command.
+- Tests use temporary folders and fake system/service/restore-point providers;
+  they never delete real user data.
+
+Some catalog targets may report `Access is denied` when the app is not elevated
+(for example `C:\Windows\Prefetch`). That is expected and is reported as a
+failure, not as an empty target.
+
+## Reports
+
+Each completed cleanup run writes UTF-8 `.txt`, `.csv`, `.json`, and `.html`
+reports into the reports folder. The HTML report is standalone with inline CSS
+and no scripts, and every dynamic value is HTML-escaped. Press `O` on the result
+screen to open the reports folder.
+
+A report-write failure is shown in the result screen but never hides the cleanup
+results. Failed targets, skipped targets, and restore-point problems are
+recorded honestly instead of being reported as success.
+
+## Build a standalone executable
 
 PyInstaller is optional and only needed for the standalone build:
 
@@ -60,99 +333,14 @@ python -m pip install -e ".[build]"
 .\build.ps1
 ```
 
-`build.ps1` runs `FileCleaner.spec` and writes `dist\FileCleaner.exe`, a single
-console executable of about 13 MB. The spec bundles `filecleaner/ui/app.tcss`,
-Textual's data files and metadata, and Textual's lazy-loaded widget and driver
-modules. The executable is unsigned, so Windows SmartScreen may warn on first
-launch. The CI workflow builds the same spec for `v*` tags.
+`build.ps1` runs `FileCleaner.spec` and writes `dist\FileCleaner.exe`. The spec
+bundles `filecleaner/ui/app.tcss`, Textual's data files and metadata, and
+Textual's lazy-loaded widget and driver modules. The executable is unsigned, so
+Windows SmartScreen may warn on first launch.
 
-## Keys
-
-| Key | Action |
-| --- | --- |
-| `Up` / `Down` | Move in the focused list |
-| `Tab` | Switch focus between panes |
-| `Space` / `Enter` | Toggle the highlighted option |
-| `P` | Apply a preset |
-| `M` | Selection profiles (apply, save, delete) |
-| `L` | Switch language (Indonesian / English) |
-| `T` | Choose a theme (live preview) |
-| `A` | Add a custom folder |
-| `Del` | Remove the highlighted custom folder |
-| `D` | Review and start a **Dry-Run** |
-| `R` | Review and start a **real run** |
-| `?` | Help overlay (Esc, ? or Q to close) |
-| `Q` | Quit |
-| `Esc` | Back / cancel |
-
-On the run summary and result screen:
-
-| Key | Action |
-| --- | --- |
-| `S` | Scan size (read-only) before running |
-| `Enter` | Start (or continue after a dialog) |
-| `O` | Open the reports folder (after a completed run) |
-| `?` | Help overlay |
-
-The main-screen footer shows the system drive's free space, and the run summary
-shows the system drive plus any drives that contain custom folders. Results show
-the before/after snapshot and the free-space change.
-
-## Cleanup flow
-
-1. Select catalog options and/or add custom folders.
-2. Press `D` to preview. Dry-run reports what would be removed without deleting
-   anything.
-3. Press `R` for a real run. You must acknowledge the permanent-deletion warning.
-4. If Advanced options are selected, type the requested confirmation token.
-5. A System Restore point is created before deletion and verified. If creation
-   fails, cleanup stops unless you explicitly acknowledge continuing without it.
-6. Results and reports are shown when the run finishes.
-
-Custom folders remove the **contents** of the folder, not the folder itself.
-Paths are validated before they enter the list: absolute paths only, no
-wildcards or `..`, no UNC paths, no protected system/profile folders, and no
-junction/symlink chains. A top-level folder such as `D:\Temp` requires an extra
-acknowledgement. Custom folders stay in the current session unless you save the
-selection as a profile with `M`; saved profiles re-validate their folders when
-loaded.
-
-## Profiles
-
-Press `M` to manage named selections. A profile stores the selected catalog
-options and the custom-folder list (validated again on load). `Enter` applies the
-highlighted profile, `S` saves the current selection under a name (1-40
-characters; an existing name asks before overwriting), `Del` deletes the
-highlighted profile after confirmation, and `Esc` closes the dialog. Profiles
-are stored in `prefs.json`; invalid entries are dropped with a warning instead
-of breaking startup.
-
-## Reports
-
-Each completed run writes UTF-8 `.txt`, `.csv`, `.json`, and `.html` reports
-into the reports folder. The HTML report is standalone with inline CSS and no
-scripts, and every dynamic value is HTML-escaped. Press `O` on the result screen
-to open the reports folder (created if missing). A report-write failure is shown
-in the result screen but never hides the cleanup results. Failed targets,
-skipped targets, and restore-point problems are recorded honestly instead of
-being reported as success.
-
-## Safety model
-
-- Dry-run is read-only.
-- A real run requires an explicit checkbox acknowledgement.
-- Advanced options require a typed confirmation token.
-- Restore-point creation is attempted and verified before deletion.
-- No elevation/UAC prompt is triggered by the app. Options that need
-  Administrator rights fail with an error (for example, access denied) instead
-  of silently pretending to succeed.
-- User-supplied folder paths are never interpolated into a shell command.
-- Tests use temporary folders and fake service/system/restore-point providers;
-  they never delete real user data.
-
-Some catalog targets may report `Access is denied` when the app is not elevated
-(for example `C:\Windows\Prefetch`). That is expected and is reported as a
-failure, not as an empty target.
+The CI workflow builds the same spec on `windows-latest` for every `v*` tag and
+attaches `FileCleaner-windows-x64.zip` — containing only `FileCleaner.exe` — to
+the GitHub Release.
 
 ## Development
 
@@ -164,9 +352,10 @@ failure, not as an empty target.
 .\.venv\Scripts\python.exe -m compileall -q filecleaner tests tools app.py
 ```
 
-The test suite covers catalog fidelity, path validation, engine dry-run/real
+The test suite covers catalog fidelity, path validation, engine dry-run and real
 execution with fakes, size scans, disk snapshots, report formats (including
-HTML), preferences and profiles, localization, selection logic, and headless
+HTML), preferences and profiles, localization, selection logic, uninstall
+planning and verification, leftover and orphan cleanup, shredding, and headless
 Textual screens (`App.run_test`).
 
 The destructive M3/M4 rehearsal is a manual tool, not part of pytest. It only
@@ -184,9 +373,7 @@ docstring before running it.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the test suite and byte-compile
 check on Windows with Python 3.12 and 3.13 for pushes to `main`, pull requests,
-version tags, and manual dispatch. Pushing a `v*` tag also builds
-`FileCleaner.exe` from `FileCleaner.spec` with PyInstaller and attaches
-`FileCleaner-windows-x64.zip` to the GitHub Release.
+version tags, and manual dispatch.
 
 ## Project layout
 
@@ -197,27 +384,54 @@ build.ps1               Local one-file build wrapper
 tools/                  Manual rehearsal tools (not part of the package)
 filecleaner/
   __main__.py           Console entry point (file-cleaner / python -m filecleaner)
-  catalog.py            52 options, 8 categories, presets
+  catalog.py            52 options, 8 categories, 4 presets
+  selection.py          Selection state shared by the UI and the engine
   models.py             Plan/report/result dataclasses
   disk.py               Read-only disk space inspection
   safety.py             Path validation and protected-root checks
+  fsops.py              Removal primitives (reparse points, read-only retry)
+  shred.py              Best-effort overwrite-then-delete
+  services.py           Service control used while a cache folder is unlocked
+  restore.py            Restore point provider (PowerShell-backed on Windows)
   engine/               Pure-Python execution engine (run_plan, estimate_plan)
   report.py             TXT/CSV/JSON/HTML report rendering
-  restore.py            Restore point provider (PowerShell-backed on Windows)
   prefs.py              JSON preferences and selection profiles
   i18n.py               Indonesian/English strings and catalog text
-  ui/                   Textual screens, dialogs, help, profiles, theme, TCSS
+  uninstall.py          Program discovery and validated uninstall plans
+  uninstaller.py        Executes plans and verifies the registry afterwards
+  leftovers.py          Leftover scan, backup, shred, delete, reboot scheduling
+  orphans.py            Orphaned service/task scan, backup, delete, verification
+  system.py             Windows API behind an injectable interface
+  ui/                   Textual screens, dialogs, help, themes, TCSS
 tests/                  Pytest suite (fixtures and fakes only)
+images/                 Screenshots (PNG) and editable sources (SVG)
 ```
 
 ## Limitations
 
 - Windows-only runtime behavior. The UI imports on other platforms, but
   Windows-specific cleanup operations are unavailable there.
+- Appx uninstall is not available yet; Appx packages are listed for information
+  only.
 - System Restore points require System Protection to be enabled and usually
   Administrator rights. Failure is surfaced and requires acknowledgement before
   continuing.
-- Some system cleanup options require an elevated terminal.
-- The packaged `FileCleaner.exe` is built from `FileCleaner.spec` on
-  `windows-latest` for each `v*` tag and attached to the GitHub Release. The
-  same spec can be built locally with `build.ps1`.
+- Service/task cleanup and some system targets require an elevated terminal.
+  File Cleaner never elevates itself.
+- Shredding is best-effort. SSDs, copy-on-write filesystems, journaling, and
+  controller caches can keep old blocks.
+- The standalone `FileCleaner.exe` is unsigned, so SmartScreen may warn on first
+  launch.
+
+## Contributing
+
+Issues and pull requests are welcome. Please keep the test suite green, use fake
+system providers in tests, and never commit build outputs or local-only files.
+Run `pytest -q` and the byte-compile check before opening a pull request.
+
+## License
+
+[MIT](LICENSE) © 2026 mantly.
+
+File Cleaner is provided as-is, without warranty. You are responsible for what
+you delete — review the dry-run and keep backups.
