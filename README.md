@@ -7,6 +7,7 @@
 <p align="center">
   <a href="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml"><img src="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="https://github.com/aimannly/file-cleaner/releases/latest"><img src="https://img.shields.io/github/v/release/aimannly/file-cleaner?display_name=tag" alt="Latest release"></a>
+  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.1"><img src="https://img.shields.io/badge/version-1.2.1-blue.svg" alt="Version 1.2.1"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.12%2B-blue.svg" alt="Python 3.12 or newer"></a>
   <img src="https://img.shields.io/badge/platform-Windows-0078D6.svg" alt="Windows">
@@ -33,6 +34,7 @@ never pretend a failure was a success.
 
 ## Table of contents
 
+- [What's new in v1.2.1](#whats-new-in-v121)
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Requirements](#requirements)
@@ -51,6 +53,31 @@ never pretend a failure was a success.
 - [Limitations](#limitations)
 - [Contributing](#contributing)
 - [License](#license)
+
+## What's new in v1.2.1
+
+Version 1.2.1 is a hardening release focused on honest failure reporting and
+safer cleanup:
+
+- **Failures stay failures.** A working-set trim that fails for some processes
+  is now reported as a failed result instead of a success with hidden errors.
+- **Service-safe deletion.** If a service that must be stopped cannot be
+  stopped, that option's files are left untouched and every service already
+  stopped is restarted.
+- **No half-applied UI settings.** Theme and language changes roll back when
+  preferences cannot be saved.
+- **Deep trees are safe.** Measurement, shredding, and deletion walk folder
+  trees iteratively, so very deep caches no longer hit Python's recursion limit.
+- **Missing paths are empty, not broken.** A path that disappears during a scan
+  counts as zero items instead of an error, and duplicate custom folders are
+  cleared only once.
+- **One orphan service scan per run.** A failed scan is reported without being
+  retried for every selected service.
+- **Shared exit codes.** DISM and the uninstaller use the same success and
+  restart-required codes (`0`, `3010`, `1641`).
+
+The standalone executable and release archive are built from tag `v1.2.1`, and
+the archive contains only `FileCleaner.exe`.
 
 ## Features
 
@@ -122,11 +149,13 @@ never pretend a failure was a success.
 
 ### Standalone executable
 
-1. Open the [latest release](https://github.com/aimannly/file-cleaner/releases/latest).
+1. Open the [v1.2.1 release](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.1)
+   (or the [latest release](https://github.com/aimannly/file-cleaner/releases/latest)).
 2. Download `FileCleaner-windows-x64.zip` and extract `FileCleaner.exe`.
 3. Run it from Windows Terminal, PowerShell, or another terminal.
 
-The archive contains only the executable (about 14 MB). It is unsigned, so
+The current release is v1.2.1; run `FileCleaner.exe --version` to confirm. The
+archive contains only the executable (about 14 MB). It is unsigned, so
 Windows SmartScreen may warn on first launch: choose **More info → Run anyway**.
 
 ### From source
@@ -237,7 +266,10 @@ snapshot and the free-space change.
 4. If advanced options are selected, type the requested confirmation token.
 5. A System Restore point is created and verified before deletion. If creation
    fails, cleanup stops unless you explicitly accept continuing without it.
-6. Results and reports are shown when the run finishes.
+6. If an option needs a service stopped, that happens just before its deletion.
+   A service that cannot be stopped makes the option fail without touching its
+   files, and services already stopped are restarted.
+7. Results and reports are shown when the run finishes.
 
 Custom folders remove the **contents** of the folder, not the folder itself. A
 top-level folder such as `D:\Temp` requires an extra acknowledgement. Custom
@@ -300,6 +332,8 @@ succeed.
 - The app never triggers an elevation/UAC prompt. Options that need
   Administrator rights fail with an error instead of silently pretending to
   succeed.
+- A failed service stop skips that option's deletion and restarts services that
+  were already stopped; a missing service is only a warning.
 - Reparse points (junctions/symlinks) are removed as links and never followed,
   so they cannot redirect a delete elsewhere.
 - Read-only files get one permission retry, like PowerShell's `-Force`.

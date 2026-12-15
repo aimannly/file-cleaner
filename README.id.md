@@ -7,6 +7,7 @@
 <p align="center">
   <a href="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml"><img src="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml/badge.svg?branch=main" alt="Status CI"></a>
   <a href="https://github.com/aimannly/file-cleaner/releases/latest"><img src="https://img.shields.io/github/v/release/aimannly/file-cleaner?display_name=tag" alt="Rilis terbaru"></a>
+  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.1"><img src="https://img.shields.io/badge/version-1.2.1-blue.svg" alt="Versi 1.2.1"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Lisensi MIT"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.12%2B-blue.svg" alt="Python 3.12 atau lebih baru"></a>
   <img src="https://img.shields.io/badge/platform-Windows-0078D6.svg" alt="Windows">
@@ -34,6 +35,7 @@ kegagalan sebagai keberhasilan.
 
 ## Daftar isi
 
+- [Apa yang baru di v1.2.1](#apa-yang-baru-di-v121)
 - [Fitur](#fitur)
 - [Tangkapan layar](#tangkapan-layar)
 - [Persyaratan](#persyaratan)
@@ -52,6 +54,33 @@ kegagalan sebagai keberhasilan.
 - [Batasan](#batasan)
 - [Kontribusi](#kontribusi)
 - [Lisensi](#lisensi)
+
+## Apa yang baru di v1.2.1
+
+Versi 1.2.1 adalah rilis hardening yang berfokus pada pelaporan kegagalan yang
+jujur dan pembersihan yang lebih aman:
+
+- **Kegagalan tetap kegagalan.** Trim working set yang gagal untuk sebagian
+  proses kini dilaporkan sebagai hasil gagal, bukan sukses dengan error
+  tersembunyi.
+- **Penghapusan aman terhadap service.** Jika service yang harus dihentikan
+  gagal dihentikan, file untuk opsi itu tidak disentuh dan semua service yang
+  sudah berhenti dijalankan kembali.
+- **Pengaturan UI tidak setengah jadi.** Perubahan tema dan bahasa di-rollback
+  bila preferensi gagal disimpan.
+- **Folder sangat dalam tetap aman.** Pengukuran, shredding, dan penghapusan
+  menelusuri pohon folder secara iteratif, sehingga cache yang sangat dalam
+  tidak lagi mencapai batas rekursi Python.
+- **Path yang hilang dianggap kosong, bukan rusak.** Path yang hilang saat
+  pemindaian dihitung sebagai nol item, bukan error, dan folder kustom duplikat
+  hanya dibersihkan sekali.
+- **Satu pemindaian service per run.** Pemindaian orphan yang gagal dilaporkan
+  tanpa diulang untuk setiap service terpilih.
+- **Exit code bersama.** DISM dan uninstaller memakai kode sukses dan
+  restart-required yang sama (`0`, `3010`, `1641`).
+
+Executable mandiri dan arsip rilis dibangun dari tag `v1.2.1`, dan arsipnya
+hanya berisi `FileCleaner.exe`.
 
 ## Fitur
 
@@ -129,13 +158,15 @@ kegagalan sebagai keberhasilan.
 
 ### Executable mandiri
 
-1. Buka [rilis terbaru](https://github.com/aimannly/file-cleaner/releases/latest).
+1. Buka [rilis v1.2.1](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.1)
+   (atau [rilis terbaru](https://github.com/aimannly/file-cleaner/releases/latest)).
 2. Unduh `FileCleaner-windows-x64.zip` dan ekstrak `FileCleaner.exe`.
 3. Jalankan dari Windows Terminal, PowerShell, atau terminal lain.
 
-Arsip hanya berisi executable (sekitar 14 MB). File ini belum ditandatangani,
-jadi Windows SmartScreen mungkin memperingatkan saat pertama dijalankan: pilih
-**More info → Run anyway**.
+Rilis saat ini adalah v1.2.1; jalankan `FileCleaner.exe --version` untuk
+memastikannya. Arsip hanya berisi executable (sekitar 14 MB). File ini belum
+ditandatangani, jadi Windows SmartScreen mungkin memperingatkan saat pertama
+dijalankan: pilih **More info → Run anyway**.
 
 ### Dari source
 
@@ -246,7 +277,10 @@ sebelum/sesudah serta perubahan ruang kosong.
 5. System Restore point dibuat dan diverifikasi sebelum penghapusan. Jika
    pembuatannya gagal, pembersihan berhenti kecuali Anda secara eksplisit
    menerima untuk melanjutkan tanpa restore point.
-6. Hasil dan laporan ditampilkan setelah run selesai.
+6. Jika opsi memerlukan service dihentikan, hal itu dilakukan tepat sebelum
+   penghapusannya. Service yang gagal dihentikan membuat opsi tersebut gagal
+   tanpa menyentuh filenya, dan service yang sudah berhenti dijalankan kembali.
+7. Hasil dan laporan ditampilkan setelah run selesai.
 
 Folder kustom menghapus **isi** folder, bukan foldernya. Folder level atas
 seperti `D:\Temp` memerlukan persetujuan tambahan. Folder kustom hanya bertahan
@@ -310,6 +344,9 @@ mengklaim berhasil.
   membatalkan seluruh operasi sebelum ada yang dihapus.
 - Aplikasi tidak pernah memicu prompt elevasi/UAC. Opsi yang memerlukan hak
   Administrator gagal dengan error, bukan diam-diam mengklaim berhasil.
+- Service yang gagal dihentikan membuat penghapusan opsi tersebut dilewati dan
+  service yang sudah berhenti dijalankan kembali; service yang tidak ditemukan
+  hanya menjadi peringatan.
 - Reparse point (junction/symlink) dihapus sebagai link dan tidak pernah
   diikuti, sehingga tidak dapat mengalihkan penghapusan ke tempat lain.
 - File read-only mendapat satu percobaan ulang permission, seperti `-Force` di
