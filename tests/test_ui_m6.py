@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
+from textual.geometry import Size
 from textual.pilot import Pilot
 from textual.widgets import Checkbox, Input, OptionList, Static
 
@@ -16,6 +17,7 @@ from filecleaner.safety import PathCheck
 from filecleaner.ui.app import FileCleanerApp
 from filecleaner.ui.dialogs import ConfirmScreen, CustomFolderInputScreen
 from filecleaner.ui.guard import TooSmallScreen
+from filecleaner.ui.help import HelpScreen
 from filecleaner.ui.main import MainScreen
 from filecleaner.ui.run import RunScreen
 from filecleaner.ui.theme import TEXTUAL_THEMES
@@ -324,5 +326,30 @@ def test_terminal_below_minimum_shows_and_clears_overlay(
             await pilot.resize_terminal(60, 20)
             await pilot.pause()
             assert isinstance(app.screen, MainScreen)
+
+    asyncio.run(scenario())
+
+
+def test_terminal_overlay_is_not_stacked_above_a_modal(
+    tmp_path: Path,
+) -> None:
+    app = _make_app(tmp_path)
+
+    async def scenario() -> None:
+        async with app.run_test(size=(50, 16)) as pilot:
+            await pilot.pause()
+            assert isinstance(app.screen, TooSmallScreen)
+
+            app.push_screen(HelpScreen(app.language))
+            await pilot.pause()
+            app.enforce_terminal_minimum(Size(50, 16))
+            await pilot.pause()
+
+            overlays = [
+                screen
+                for screen in app.screen_stack
+                if isinstance(screen, TooSmallScreen)
+            ]
+            assert len(overlays) == 1
 
     asyncio.run(scenario())

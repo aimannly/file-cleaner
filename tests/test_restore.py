@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import os
 import subprocess
+from pathlib import Path
+
+import pytest
 
 from filecleaner.restore import (
     _POWERSHELL_SCRIPT,
     UnavailableRestorePoints,
     WindowsRestorePoints,
+    _powershell_command,
     parse_restore_output,
 )
 
@@ -38,6 +43,11 @@ def test_script_always_verifies_that_a_new_point_was_created() -> None:
     assert "$beforeKnown" in _POWERSHELL_SCRIPT
     assert "CreationTime" in _POWERSHELL_SCRIPT
     assert "AddMinutes(-2)" in _POWERSHELL_SCRIPT
+
+
+def test_script_converts_wmi_creation_time_instead_of_casting_it() -> None:
+    assert "ConvertToDateTime($after[0].CreationTime)" in _POWERSHELL_SCRIPT
+    assert "[datetime]$after" not in _POWERSHELL_SCRIPT
 
 
 def test_parse_failure_uses_json_message() -> None:
@@ -86,10 +96,31 @@ def test_windows_provider_passes_command_and_timeout_to_runner() -> None:
     assert len(calls) == 1
     command, timeout = calls[0]
     assert timeout == 12.0
-    assert command[0] == "powershell.exe"
+    assert os.path.basename(command[0]).lower() == "powershell.exe"
     assert "-NoProfile" in command
     assert "-NonInteractive" in command
     assert "Checkpoint-Computer" in command[-1]
+
+
+def test_powershell_command_prefers_the_system_windows_powershell(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    executable = (
+        tmp_path / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    )
+    executable.parent.mkdir(parents=True)
+    executable.write_bytes(b"")
+    monkeypatch.setenv("SystemRoot", str(tmp_path))
+
+    assert _powershell_command()[0] == str(executable)
+
+
+def test_powershell_command_falls_back_to_a_bare_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("SystemRoot", str(tmp_path / "missing"))
+
+    assert _powershell_command()[0] == "powershell.exe"
 
 
 def test_windows_provider_reports_timeout() -> None:

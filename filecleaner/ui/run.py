@@ -115,6 +115,11 @@ class RunScreen(Screen[None]):
     def blocks_exit(self) -> bool:
         return self.phase in ("scan", "restore", "running")
 
+    @property
+    def _is_active(self) -> bool:
+        """Mounted and still on the stack, even when hidden behind a modal."""
+        return self.is_mounted and self in self.app.screen_stack
+
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
         yield Static("", id="run-title")
@@ -555,7 +560,7 @@ class RunScreen(Screen[None]):
     def _begin_restore(self) -> None:
         self._set_phase("restore")
         self._prepare_running_ui()
-        self._restore_worker()
+        self._restore_worker(self.restore_points)
 
     @work(
         thread=True,
@@ -563,15 +568,15 @@ class RunScreen(Screen[None]):
         group="fc-run",
         exit_on_error=False,
     )
-    def _restore_worker(self) -> None:
+    def _restore_worker(self, provider: RestorePointProvider) -> None:
         try:
-            result = self.restore_points.create()
+            result = provider.create()
         except Exception as exc:  # noqa: BLE001 - surface provider failures
             result = RestorePointResult(False, str(exc))
         self._thread_call(self._restore_finished, result)
 
     def _restore_finished(self, result: RestorePointResult) -> None:
-        if not self.is_current:
+        if not self._is_active:
             return
         self.restore_result = result
         if result.ok:
@@ -655,13 +660,13 @@ class RunScreen(Screen[None]):
         self._thread_call(self._scan_finished, estimate)
 
     def _scan_finished(self, estimate: RunReport) -> None:
-        if not self.is_current:
+        if not self._is_active:
             return
         self.estimate = estimate
         self._show_summary()
 
     def _scan_failed(self, message: str) -> None:
-        if not self.is_current:
+        if not self._is_active:
             return
         self.estimate = None
         self._show_summary()
@@ -755,7 +760,7 @@ class RunScreen(Screen[None]):
             pass
 
     def _progress_update(self, event: ProgressEvent) -> None:
-        if not self.is_current:
+        if not self._is_active:
             return
         language = self.app.language
         name = self._option_name(event.option_id)
@@ -780,7 +785,7 @@ class RunScreen(Screen[None]):
         paths: tuple[Path, ...],
         error: str | None,
     ) -> None:
-        if not self.is_current:
+        if not self._is_active:
             return
         self.report = report
         self.report_paths = paths
@@ -792,7 +797,7 @@ class RunScreen(Screen[None]):
         self._render_result()
 
     def _cleanup_failed(self, message: str) -> None:
-        if not self.is_current:
+        if not self._is_active:
             return
         self.error = message
         self.report = None

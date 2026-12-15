@@ -93,7 +93,10 @@ class FileCleanerApp(App[None]):
         width, height = size or self.size
         too_small = width < self.MIN_WIDTH or height < self.MIN_HEIGHT
         if too_small:
-            if not isinstance(self.screen, TooSmallScreen):
+            if not any(
+                isinstance(screen, TooSmallScreen)
+                for screen in self.screen_stack
+            ):
                 self.push_screen(TooSmallScreen())
         elif isinstance(self.screen, TooSmallScreen):
             self.pop_screen()

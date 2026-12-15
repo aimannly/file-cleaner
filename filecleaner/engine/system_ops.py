@@ -420,7 +420,11 @@ def _explorer(
     if mode is RunMode.DRY:
         stats = RemovalStats()
         for path in paths:
-            stats.merge(measure(path))
+            check = safety.check_catalog_target(path)
+            if not check.ok:
+                stats.add_error(f"{path}: {check.error_key}")
+                continue
+            stats.merge(measure(check.path or path))
         return TargetResult(
             option_id=option.id,
             target=target,

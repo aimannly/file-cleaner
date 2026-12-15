@@ -480,6 +480,27 @@ def test_explorer_cache_refuses_paths_behind_junction(
     assert env.system.explorer_calls == ["running", "stop", "start"]
 
 
+def test_explorer_cache_dry_run_refuses_paths_behind_junction(
+    tmp_path: Path, env: Environment
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    target = outside / "iconcache_1.db"
+    target.write_bytes(b"x" * 5)
+    _make_junction(tmp_path / "link", outside)
+    option = make_option(
+        OperationKind.EXPLORER_CACHE,
+        {"Patterns": (str(tmp_path / "link" / "iconcache_*.db"),)},
+    )
+
+    result = run_system_option(option, RunMode.DRY, env)
+
+    assert result.outcome is Outcome.FAILED
+    assert any("err_path_reparse" in error for error in result.errors)
+    assert target.exists()
+    assert env.system.explorer_calls == []
+
+
 def test_explorer_cache_missing_is_skipped(tmp_path: Path, env: Environment) -> None:
     option = make_option(
         OperationKind.EXPLORER_CACHE, {"Patterns": (str(tmp_path / "absent_*.db"),)}

@@ -55,7 +55,7 @@ try {
         if ($afterSequence -le $beforeSequence) {
             throw 'No new restore point was detected (Windows may limit restore points to one per 24 hours).'
         }
-    } elseif ([datetime]$after[0].CreationTime -lt $startedAt.AddMinutes(-2)) {
+    } elseif ($after[0].ConvertToDateTime($after[0].CreationTime) -lt $startedAt.AddMinutes(-2)) {
         throw 'No new restore point was detected; the newest point predates this run.'
     }
     [pscustomobject]@{
@@ -88,9 +88,24 @@ class RestorePointProvider(Protocol):
 PowershellRunner = Callable[[tuple[str, ...], float], subprocess.CompletedProcess[str]]
 
 
+def _powershell_executable() -> str:
+    """Resolve ``powershell.exe`` under ``%SystemRoot%``, never through PATH."""
+    root = os.environ.get("SystemRoot") or os.environ.get("WINDIR") or r"C:\Windows"
+    for candidate in (
+        os.path.join(root, "System32", "powershell.exe"),
+        os.path.join(
+            root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"
+        ),
+        os.path.join(root, "powershell.exe"),
+    ):
+        if os.path.isfile(candidate):
+            return candidate
+    return "powershell.exe"
+
+
 def _powershell_command() -> tuple[str, ...]:
     return (
-        "powershell.exe",
+        _powershell_executable(),
         "-NoProfile",
         "-NonInteractive",
         "-ExecutionPolicy",

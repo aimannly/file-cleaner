@@ -439,16 +439,25 @@ class LeftoversScreen(Screen[None]):
                 self.scheduled.add(result.candidate_id)
         self.selected.clear()
         self._sync_actions()
+        has_partial = any(
+            result.outcome == "partial" for result in outcome.results
+        )
+        has_scheduled = any(
+            result.outcome == "scheduled" for result in outcome.results
+        )
+        has_failed = any(
+            result.outcome == "failed" for result in outcome.results
+        )
         if outcome.aborted:
             title_key = "leftovers_schedule_aborted_title"
             style = "bold red"
-        elif any(result.outcome == "partial" for result in outcome.results):
+        elif has_partial or (has_scheduled and has_failed):
             title_key = "leftovers_schedule_partial_title"
             style = "bold yellow"
-        elif any(result.outcome == "scheduled" for result in outcome.results):
+        elif has_scheduled:
             title_key = "leftovers_schedule_done_title"
             style = "bold yellow"
-        elif any(result.outcome == "failed" for result in outcome.results):
+        elif has_failed:
             title_key = "leftovers_schedule_failed_title"
             style = "bold red"
         else:

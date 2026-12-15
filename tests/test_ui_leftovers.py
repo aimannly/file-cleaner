@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from pathlib import Path
 
 from textual.pilot import Pilot
@@ -433,6 +434,50 @@ def test_leftover_schedule_reboot_queues_files_without_deleting(
         assert candidate_id in screen.scheduled
         assert screen.selected == set()
         assert "DIJADWALKAN" in _plain(
+            screen.query_one("#leftovers-title", Static)
+        )
+
+    asyncio.run(_run_app(tmp_path, scenario, fake, restore))
+
+
+def test_leftover_schedule_mixed_success_and_failure_is_partial(
+    tmp_path: Path,
+) -> None:
+    fake = FakeSystem()
+    fake.elevated = True
+    restore = FakeRestorePoints()
+    install = tmp_path / "Vendor" / "Alpha"
+    other = tmp_path / "Vendor" / "Beta"
+    _leftover_copy(install)
+    _leftover_copy(other)
+    plan = replace(_plan(install), file=str(other / "unins000.exe"))
+    fake.schedule_errors[str(other / "app.exe")] = RuntimeError("denied")
+    fake.schedule_errors[str(other / "cache" / "data.bin")] = RuntimeError(
+        "denied"
+    )
+
+    async def scenario(app: FileCleanerApp, pilot: Pilot) -> None:
+        screen = await _open_leftovers(app, pilot, fake, restore, plan)
+        assert screen.scan is not None
+        assert len(screen.scan.candidates) == 2
+
+        await pilot.press("space")
+        await pilot.pause()
+        await pilot.press("down")
+        await pilot.pause()
+        await pilot.press("space")
+        await pilot.pause()
+        await pilot.press("b")
+        await pilot.pause()
+        await _ack_confirm(pilot)
+        await _settle(app, pilot)
+
+        assert screen.phase == "scheduled"
+        assert set(fake.scheduled_deletes) == {
+            str(install / "app.exe"),
+            str(install / "cache" / "data.bin"),
+        }
+        assert "SEBAGIAN" in _plain(
             screen.query_one("#leftovers-title", Static)
         )
 

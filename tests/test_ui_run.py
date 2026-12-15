@@ -4,14 +4,16 @@ import asyncio
 import json
 import threading
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 from textual.pilot import Pilot
+from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, Static
 
 from filecleaner.engine import Environment, ProgressEvent
-from filecleaner.models import Outcome, RunMode
+from filecleaner.models import Outcome, RunMode, RunReport
 from filecleaner.restore import RestorePointProvider, RestorePointResult
 from filecleaner.ui import run as run_module
 from filecleaner.ui.app import FileCleanerApp
@@ -20,6 +22,7 @@ from filecleaner.ui.dialogs import (
     AdvancedConsentScreen,
     RestoreFailedScreen,
 )
+from filecleaner.ui.guard import TooSmallScreen
 from filecleaner.ui.main import MainScreen
 from filecleaner.ui.run import RunScreen
 from filecleaner.ui.spinner import SPINNER_FRAMES, Spinner
@@ -44,6 +47,16 @@ class BlockingRestorePoints:
         if not self.release.wait(timeout=5):
             return RestorePointResult(False, "timed out")
         return RestorePointResult(True, "restore point created")
+
+
+class OpaqueScreen(ModalScreen[None]):
+    """Opaque modal used to hide the run screen without unmounting it."""
+
+    DEFAULT_CSS = """
+    OpaqueScreen {
+        background: $background;
+    }
+    """
 
 
 async def _run_app(
@@ -363,6 +376,46 @@ def test_escape_from_summary_returns_to_main(tmp_path: Path) -> None:
         await pilot.press("escape")
         await pilot.pause()
         assert isinstance(app.screen, MainScreen)
+
+    asyncio.run(_run_app(tmp_path, scenario))
+
+
+def test_small_terminal_overlay_does_not_drop_run_result(
+    tmp_path: Path,
+) -> None:
+    async def scenario(app: FileCleanerApp, pilot: Pilot) -> None:
+        _add_selection(app, "flush_dns")
+        run = await _open_run(app, pilot, "d")
+
+        app.push_screen(OpaqueScreen())
+        await pilot.pause()
+        await pilot.resize_terminal(50, 16)
+        await pilot.pause()
+        assert isinstance(app.screen, TooSmallScreen)
+        assert run.is_mounted
+        assert not run.is_current
+
+        now = datetime.now()
+        report = RunReport(
+            mode=RunMode.DRY,
+            started_at=now,
+            finished_at=now,
+            options=(),
+        )
+        run._cleanup_finished(report, (), None)
+
+        assert run.phase == "done"
+        assert run.report is report
+
+        await pilot.resize_terminal(100, 30)
+        await pilot.pause()
+        assert isinstance(app.screen, OpaqueScreen)
+        app.pop_screen()
+        await pilot.pause()
+        assert isinstance(app.screen, RunScreen)
+        assert "SIMULASI SELESAI" in _plain(
+            run.query_one("#run-title", Static)
+        )
 
     asyncio.run(_run_app(tmp_path, scenario))
 
