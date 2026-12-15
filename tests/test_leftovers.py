@@ -199,20 +199,26 @@ def test_leftover_path_rejects_other_users_profile(
     ).ok
 
 
-def test_leftover_path_rejects_own_executable_folder() -> None:
-    project = Path(__file__).resolve().parents[1]
+def test_leftover_path_rejects_own_executable_folder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    app = tmp_path / "Vendor" / "App"
+    app.mkdir(parents=True)
+    executable = app / "FileCleaner.exe"
+    executable.write_bytes(b"x")
+    monkeypatch.setattr(safety.sys, "executable", str(executable))
+
+    check = safety.check_leftover_path(str(app))
+
+    assert check.error_key == "err_leftover_own_app"
+
+
+def test_leftover_path_rejects_the_running_executable_folder() -> None:
     import sys
 
     check = safety.check_leftover_path(str(Path(sys.executable).parent))
 
-    if safety.same_or_under(sys.executable, str(project)):
-        assert check.error_key == "err_leftover_own_app"
-    else:  # pragma: no cover - only when the venv lives outside the project
-        assert check.ok or check.error_key in (
-            "err_system_path_fmt",
-            "err_leftover_windows_fmt",
-            "err_leftover_profile_fmt",
-        )
+    assert not check.ok
 
 
 def test_leftover_path_rejects_drive_root_and_unc() -> None:
