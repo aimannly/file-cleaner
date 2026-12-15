@@ -1,7 +1,6 @@
 """Cleanup catalog: 52 options in 8 categories.
 
-Ported from the legacy JunkCleaner catalog (``legacy/src/parts/20-core.ps1``)
-without behavioral changes. Option names and descriptions are Indonesian;
+Ported from the legacy JunkCleaner catalog without behavioral changes. Option names and descriptions are Indonesian;
 English text lives in :mod:`filecleaner.i18n` (``OPTION_TEXT_EN``).
 
 Each option declares one :class:`OperationKind` plus the parameters that kind

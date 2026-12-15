@@ -17,5 +17,9 @@ venv/
 SESSION_CHECKPOINT.md
 AGENT_LEARNINGS.md
 
+# Agent/security docs kept local only
+AGENTS.md
+SECURITY.md
+
 # Local editor/agent config that may contain credentials
 opencode.json

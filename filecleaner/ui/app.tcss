@@ -602,3 +602,249 @@ ThemePickerScreen.-normal #theme-preview {
 ThemePickerScreen.-normal #theme-choices {
     min-height: 6;
 }
+
+ProgramsScreen {
+    layout: vertical;
+    background: $background;
+}
+
+#programs-title {
+    height: 1;
+    color: $primary;
+    text-style: bold;
+    margin-top: 1;
+}
+
+#programs-subtitle {
+    height: auto;
+    color: $text-muted;
+}
+
+#programs-notice {
+    height: auto;
+    max-height: 4;
+    color: $warning;
+}
+
+#programs-filter {
+    height: 1;
+    border: none;
+    background: $panel;
+    padding: 0 1;
+}
+
+#programs {
+    height: 1fr;
+    background: transparent;
+    border: round $primary;
+    padding: 0 1;
+}
+
+#program-detail {
+    height: auto;
+    max-height: 12;
+    margin-top: 1;
+    padding-top: 1;
+    border-top: solid $primary;
+    overflow-y: auto;
+}
+
+#programs-footer {
+    height: auto;
+    max-height: 2;
+    background: $panel;
+    padding: 0 1;
+}
+
+ProgramsScreen.-normal #programs-notice,
+ProgramsScreen.-normal #program-detail {
+    display: none;
+}
+
+UninstallScreen {
+    layout: vertical;
+    background: $background;
+}
+
+#uninstall-title {
+    height: 1;
+    color: $primary;
+    text-style: bold;
+    margin-top: 1;
+}
+
+#uninstall-subtitle {
+    height: auto;
+    color: $text-muted;
+    margin-bottom: 1;
+}
+
+#uninstall-body {
+    height: 1fr;
+    border: round $primary;
+    padding: 0 1;
+}
+
+#uninstall-command {
+    height: auto;
+}
+
+#uninstall-status {
+    height: auto;
+    margin-top: 1;
+}
+
+#uninstall-output {
+    height: auto;
+    margin-top: 1;
+    color: $text-muted;
+}
+
+#uninstall-actions {
+    height: auto;
+    align-horizontal: right;
+    margin-top: 1;
+}
+
+#uninstall-actions Button {
+    margin-left: 1;
+    min-width: 18;
+}
+
+#uninstall-footer {
+    height: auto;
+    max-height: 2;
+    background: $panel;
+    padding: 0 1;
+    margin-top: 1;
+}
+
+LeftoversScreen {
+    layout: vertical;
+    background: $background;
+}
+
+#leftovers-title {
+    height: 1;
+    color: $primary;
+    text-style: bold;
+    margin-top: 1;
+}
+
+#leftovers-subtitle {
+    height: auto;
+    color: $text-muted;
+    margin-bottom: 1;
+}
+
+#leftovers {
+    height: 1fr;
+    background: transparent;
+    border: round $primary;
+    padding: 0 1;
+}
+
+#leftovers-log {
+    height: auto;
+    max-height: 12;
+    overflow-y: auto;
+}
+
+#leftovers-detail {
+    height: auto;
+    margin-top: 1;
+    padding-top: 1;
+    border-top: solid $primary;
+}
+
+#leftovers-status {
+    height: auto;
+    margin-top: 1;
+}
+
+#leftovers-actions {
+    height: auto;
+    align-horizontal: right;
+    margin-top: 1;
+}
+
+#leftovers-actions Button {
+    margin-left: 1;
+    min-width: 18;
+}
+
+#leftovers-footer {
+    height: auto;
+    max-height: 2;
+    background: $panel;
+    padding: 0 1;
+    margin-top: 1;
+}
+
+OrphansScreen {
+    layout: vertical;
+    background: $background;
+}
+
+#orphans-title {
+    height: 1;
+    color: $primary;
+    text-style: bold;
+    margin-top: 1;
+}
+
+#orphans-subtitle {
+    height: auto;
+    color: $text-muted;
+    margin-bottom: 1;
+}
+
+#orphans-notice {
+    height: auto;
+    max-height: 4;
+    color: $warning;
+}
+
+#orphans {
+    height: 1fr;
+    background: transparent;
+    border: round $primary;
+    padding: 0 1;
+}
+
+#orphans-log {
+    height: auto;
+    max-height: 10;
+    overflow-y: auto;
+}
+
+#orphans-detail {
+    height: auto;
+    margin-top: 1;
+    padding-top: 1;
+    border-top: solid $primary;
+}
+
+#orphans-status {
+    height: auto;
+    margin-top: 1;
+}
+
+#orphans-actions {
+    height: auto;
+    align-horizontal: right;
+    margin-top: 1;
+}
+
+#orphans-actions Button {
+    margin-left: 1;
+    min-width: 18;
+}
+
+#orphans-footer {
+    height: auto;
+    max-height: 2;
+    background: $panel;
+    padding: 0 1;
+    margin-top: 1;
+}

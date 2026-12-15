@@ -176,7 +176,6 @@ filecleaner/
   i18n.py               Indonesian/English strings and catalog text
   ui/                   Textual screens, dialogs, help, profiles, theme, TCSS
 tests/                  Pytest suite (fixtures and fakes only)
-legacy/                 Frozen PowerShell/WPF reference; not executed
 ```
 
 ## Limitations
@@ -189,5 +188,3 @@ legacy/                 Frozen PowerShell/WPF reference; not executed
 - Some system cleanup options require an elevated terminal.
 - The packaged `FileCleaner.exe` is built on `windows-latest` for each `v*` tag
   and attached to the GitHub Release; there is no local build script.
-- The `legacy/` folder is reference material only. Its scripts are not run by
-  this application.

@@ -20,6 +20,8 @@ _SECTIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
             ("Space / Enter", "help_desc_toggle"),
             ("P", "help_desc_preset"),
             ("M", "help_desc_profiles"),
+            ("U", "help_desc_programs"),
+            ("O", "help_desc_orphans"),
             ("L", "help_desc_language"),
             ("T", "help_desc_theme"),
             ("A", "help_desc_add_custom"),

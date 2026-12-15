@@ -4,7 +4,14 @@ from pathlib import Path
 
 from filecleaner.restore import RestorePointResult
 from filecleaner.services import ServiceError, ServiceNotFound
-from filecleaner.system import ProcessInfo
+from filecleaner.system import (
+    AppxScan,
+    CommandResult,
+    ProcessInfo,
+    ServiceScan,
+    TaskScan,
+    UninstallScan,
+)
 
 
 class FakeServices:
@@ -49,12 +56,19 @@ class FakeSystem:
         self.command_default = 0
         self.command_errors: dict[tuple[str, tuple[str, ...]], Exception] = {}
         self.commands: list[tuple[str, tuple[str, ...]]] = []
+        self.capture_results: dict[tuple[str, tuple[str, ...]], CommandResult] = {}
+        self.capture_errors: dict[tuple[str, tuple[str, ...]], Exception] = {}
+        self.captured_commands: list[tuple[str, tuple[str, ...]]] = []
 
         self.registry: dict[str, tuple[str, ...]] = {}
         self.registry_errors: dict[str, Exception] = {}
         self.registry_reads: list[str] = []
         self.registry_deletes: list[tuple[str, str]] = []
         self.registry_delete_errors: dict[tuple[str, str], Exception] = {}
+        self.registry_exports: list[tuple[str, str]] = []
+        self.registry_export_errors: dict[str, Exception] = {}
+        self.registry_key_deletes: list[str] = []
+        self.registry_key_delete_errors: dict[str, Exception] = {}
 
         self.tasks: set[str] = set()
         self.task_start_error: Exception | None = None
@@ -87,12 +101,48 @@ class FakeSystem:
         self.catroot2 = str(Path("C:/Windows/System32/catroot2"))
         self.rename_error: Exception | None = None
 
+        self.uninstall_scan = UninstallScan()
+        self.uninstall_error: Exception | None = None
+        self.uninstall_reads = 0
+        self.appx_scan = AppxScan()
+        self.appx_error: Exception | None = None
+        self.appx_reads = 0
+
+        self.service_scan = ServiceScan()
+        self.service_error: Exception | None = None
+        self.service_reads = 0
+        self.task_scan = TaskScan()
+        self.task_error: Exception | None = None
+        self.task_reads = 0
+        self.task_xml_values: dict[str, str] = {}
+        self.task_xml_errors: dict[str, Exception] = {}
+        self.existing_tasks: set[str] = set()
+        self.task_exists_error: Exception | None = None
+        self.service_deletes: list[str] = []
+        self.service_delete_errors: dict[str, Exception] = {}
+        self.task_deletes: list[str] = []
+        self.task_delete_errors: dict[str, Exception] = {}
+        self.scheduled_deletes: list[str] = []
+        self.schedule_errors: dict[str, Exception] = {}
+
+        self.elevated = False
+        self.elevated_error: Exception | None = None
+
     def run_command(self, file: str, args: tuple[str, ...], timeout: float) -> int:
         key = (file, tuple(args))
         self.commands.append(key)
         if key in self.command_errors:
             raise self.command_errors[key]
         return self.command_codes.get(key, self.command_default)
+
+    def run_capture(
+        self, file: str, args: tuple[str, ...], timeout: float
+    ) -> CommandResult:
+        key = (file, tuple(args))
+        self.captured_commands.append(key)
+        if key in self.capture_errors:
+            raise self.capture_errors[key]
+        return self.capture_results.get(key, CommandResult(0))
 
     def start_task(self, full_name: str) -> None:
         if self.task_start_error is not None:
@@ -117,6 +167,24 @@ class FakeSystem:
         if error is not None:
             raise error
         self.registry_deletes.append((key, name))
+
+    def registry_export(self, key: str, destination: str) -> None:
+        error = self.registry_export_errors.get(key)
+        if error is not None:
+            raise error
+        Path(destination).write_text(
+            "Windows Registry Editor Version 5.00\n", encoding="utf-8"
+        )
+        self.registry_exports.append((key, destination))
+
+    def delete_registry_tree(self, key: str) -> None:
+        error = self.registry_key_delete_errors.get(key)
+        if error is not None:
+            raise error
+        self.registry_key_deletes.append(key)
+        for existing in tuple(self.registry):
+            if existing == key or existing.startswith(key + "\\"):
+                del self.registry[existing]
 
     def clear_event_log(self, name: str) -> None:
         error = self.event_log_errors.get(name)
@@ -178,6 +246,72 @@ class FakeSystem:
 
     def catroot2_path(self) -> str:
         return self.catroot2
+
+    def uninstall_entries(self) -> UninstallScan:
+        self.uninstall_reads += 1
+        if self.uninstall_error is not None:
+            raise self.uninstall_error
+        return self.uninstall_scan
+
+    def appx_packages(self) -> AppxScan:
+        self.appx_reads += 1
+        if self.appx_error is not None:
+            raise self.appx_error
+        return self.appx_scan
+
+    def service_entries(self) -> ServiceScan:
+        self.service_reads += 1
+        if self.service_error is not None:
+            raise self.service_error
+        return self.service_scan
+
+    def scheduled_tasks(self) -> TaskScan:
+        self.task_reads += 1
+        if self.task_error is not None:
+            raise self.task_error
+        return self.task_scan
+
+    def task_xml(self, name: str) -> str:
+        error = self.task_xml_errors.get(name)
+        if error is not None:
+            raise error
+        if name not in self.task_xml_values:
+            raise RuntimeError(f"task not found: {name}")
+        return self.task_xml_values[name]
+
+    def task_exists(self, name: str) -> bool:
+        if self.task_exists_error is not None:
+            raise self.task_exists_error
+        return name in self.existing_tasks
+
+    def delete_service(self, name: str) -> None:
+        error = self.service_delete_errors.get(name)
+        if error is not None:
+            raise error
+        self.service_deletes.append(name)
+        key = rf"HKLM:\SYSTEM\CurrentControlSet\Services\{name}"
+        for existing in tuple(self.registry):
+            if existing == key or existing.startswith(key + "\\"):
+                del self.registry[existing]
+
+    def delete_task(self, name: str) -> None:
+        error = self.task_delete_errors.get(name)
+        if error is not None:
+            raise error
+        self.task_deletes.append(name)
+        self.existing_tasks.discard(name)
+        self.task_xml_values.pop(name, None)
+
+    def schedule_delete_on_reboot(self, path: str) -> None:
+        error = self.schedule_errors.get(path)
+        if error is not None:
+            raise error
+        self.scheduled_deletes.append(path)
+
+    def is_elevated(self) -> bool:
+        if self.elevated_error is not None:
+            raise self.elevated_error
+        return self.elevated
 
 
 class FakeRestorePoints:

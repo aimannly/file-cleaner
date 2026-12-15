@@ -20,12 +20,27 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from dataclasses import dataclass
 
 _FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f]")
 _WILDCARD_CHARS = re.compile(r"[*?]")
 _TRAVERSAL = re.compile(r"(^|[\\/])\.\.([\\/]|$)")
+_SENSITIVE_PROFILE_TREES = (
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "Pictures",
+    "Videos",
+    "Music",
+    "OneDrive",
+    "Favorites",
+    "Saved Games",
+    "Searches",
+    "Links",
+    "Contacts",
+)
 
 _PROFILE_SUBDIRS = (
     "Desktop",
@@ -142,6 +157,79 @@ def _protected_reason(full_path: str) -> PathCheck | None:
     return None
 
 
+def _exact_protected(full_path: str) -> PathCheck | None:
+    """Reject a protected root itself but allow its subfolders.
+
+    Used for leftover paths: ``%ProgramFiles%\\Vendor\\App`` is a legitimate
+    install folder, while ``%ProgramFiles%`` itself must never be deleted.
+    """
+    target = _key(full_path)
+    for root in system_roots():
+        if target == _key(root):
+            return _failure("err_system_path_fmt", root)
+    for item in profile_dirs():
+        if target == _key(item):
+            return _failure("err_profile_path_fmt", item)
+    return None
+
+
+def _shared_tree_roots() -> tuple[str, ...]:
+    """System-managed or shared trees that must never be deleted as leftovers."""
+    roots: list[str] = []
+    for name in ("ProgramFiles", "ProgramFiles(x86)"):
+        base = os.environ.get(name)
+        if not base:
+            continue
+        roots.append(os.path.join(base, "Common Files"))
+        roots.append(os.path.join(base, "WindowsApps"))
+    programdata = os.environ.get("ProgramData")
+    if programdata:
+        roots.append(os.path.join(programdata, "Package Cache"))
+    home = os.environ.get("USERPROFILE")
+    if home:
+        roots.append(os.path.join(home, "AppData", "Local", "Packages"))
+        roots.append(os.path.join(home, "AppData", "Local", "Package Cache"))
+    return tuple(os.path.normpath(root) for root in roots if root)
+
+
+def _temp_root(full_path: str) -> str | None:
+    """Return the temp root when *full_path* is exactly it, else ``None``.
+
+    Only the root is rejected: an installer running from ``%TEMP%`` must not
+    offer the whole temp folder, while a specific subfolder is just another
+    path and stays subject to the normal checks.
+    """
+    candidates = [os.environ.get("TEMP"), os.environ.get("TMP")]
+    home = os.environ.get("USERPROFILE")
+    if home:
+        candidates.append(os.path.join(home, "AppData", "Local", "Temp"))
+    target = _key(full_path)
+    for value in candidates:
+        if value and target == _key(os.path.normpath(value)):
+            return os.path.normpath(value)
+    return None
+
+
+def _shared_reason(full_path: str) -> PathCheck | None:
+    for root in _shared_tree_roots():
+        if same_or_under(full_path, root):
+            return _failure("err_leftover_shared_fmt", root)
+    home = os.environ.get("USERPROFILE")
+    if home:
+        home = os.path.normpath(home)
+        users_root = os.path.dirname(home)
+        if (
+            users_root
+            and same_or_under(full_path, users_root)
+            and not same_or_under(full_path, home)
+        ):
+            return _failure("err_leftover_other_profile_fmt", full_path)
+    temp = _temp_root(full_path)
+    if temp is not None:
+        return _failure("err_leftover_temp_fmt", temp)
+    return None
+
+
 def _expand(text: str) -> str:
     return os.path.expandvars(text)
 
@@ -235,4 +323,72 @@ def check_existing_directory(raw: str) -> PathCheck:
         return _failure("err_path_invalid_fmt", str(exc))
     if not os.path.isdir(full):
         return _failure("err_folder_not_found_fmt", full)
+    return PathCheck(path=full)
+
+
+def _own_executable_inside(path: str) -> bool:
+    executable = sys.executable
+    if not executable:
+        return False
+    return same_or_under(executable, path)
+
+
+def check_leftover_path(raw: str) -> PathCheck:
+    """Validate an install folder proposed as an uninstall leftover.
+
+    Unlike :func:`check_custom_folder`, subfolders of ``Program Files`` and
+    ``AppData`` are allowed because installers legitimately place programs
+    there. Drive roots, system roots themselves, the whole ``%SystemRoot%``
+    tree, sensitive profile folders, reparse chains, and any folder containing
+    the running File Cleaner executable are rejected.
+    """
+    text = (raw or "").strip().strip('"').strip()
+    if not text:
+        return _failure("err_path_empty")
+    if _CONTROL_CHARS.search(text):
+        return _failure("err_path_control")
+
+    expanded = _expand(text)
+    if _WILDCARD_CHARS.search(expanded):
+        return _failure("err_path_wildcard")
+    failure = _absolute_checks(expanded)
+    if failure is not None:
+        return failure
+
+    try:
+        full = os.path.normpath(expanded)
+    except OSError as exc:
+        return _failure("err_path_invalid_fmt", str(exc))
+
+    if is_drive_root(full):
+        return _failure("err_root_drive")
+    failure = _exact_protected(full)
+    if failure is not None:
+        return failure
+
+    windows = os.environ.get("SystemRoot")
+    if windows and same_or_under(full, windows):
+        return _failure("err_leftover_windows_fmt", os.path.normpath(windows))
+
+    home = os.environ.get("USERPROFILE")
+    if home:
+        home = os.path.normpath(home)
+        for name in _SENSITIVE_PROFILE_TREES:
+            root = os.path.join(home, name)
+            if same_or_under(full, root):
+                return _failure("err_leftover_profile_fmt", root)
+        for name in ("AppData", os.path.join("AppData", "Local"),
+                     os.path.join("AppData", "Roaming"),
+                     os.path.join("AppData", "LocalLow")):
+            root = os.path.join(home, name)
+            if _key(full) == _key(root):
+                return _failure("err_leftover_profile_fmt", root)
+
+    if _own_executable_inside(full):
+        return _failure("err_leftover_own_app")
+    failure = _shared_reason(full)
+    if failure is not None:
+        return failure
+    if chain_contains_reparse(full):
+        return _failure("err_path_reparse")
     return PathCheck(path=full)

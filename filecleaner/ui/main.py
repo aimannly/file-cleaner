@@ -23,7 +23,9 @@ from ..selection import Selection
 from .choice import Choice, ChoiceScreen
 from .dialogs import ConfirmScreen, CustomFolderInputScreen
 from .help import HelpScreen
+from .orphans import OrphansScreen
 from .profiles import ProfilesScreen
+from .programs import ProgramsScreen
 from .run import RunScreen
 from .theme_picker import ThemePickerScreen
 
@@ -59,6 +61,8 @@ class MainScreen(Screen[None]):
         Binding("a", "custom_add", "Add folder", show=False),
         Binding("delete", "custom_remove", "Remove folder", show=False),
         Binding("m", "profiles", "Profiles", show=False),
+        Binding("u", "programs", "Programs", show=False),
+        Binding("o", "orphans", "Orphans", show=False),
         Binding("d", "dry_run", "Dry-Run", show=False),
         Binding("r", "real_run", "Run", show=False),
         Binding("?", "help", "Help", show=False),
@@ -454,6 +458,8 @@ class MainScreen(Screen[None]):
             ("Space", t(language, "hint_toggle")),
             ("P", t(language, "toolbar_preset")),
             ("M", t(language, "hint_profiles")),
+            ("U", t(language, "hint_programs")),
+            ("O", t(language, "hint_orphans")),
             ("L", t(language, "language_label")),
             ("T", t(language, "hint_theme")),
             ("A", t(language, "hint_add_custom")),
@@ -698,6 +704,12 @@ class MainScreen(Screen[None]):
 
     def action_help(self) -> None:
         self.app.push_screen(HelpScreen(self.app.language))
+
+    def action_programs(self) -> None:
+        self.app.push_screen(ProgramsScreen(self.app.environment))
+
+    def action_orphans(self) -> None:
+        self.app.push_screen(OrphansScreen(self.app.environment))
 
     def action_profiles(self) -> None:
         language = self.app.language

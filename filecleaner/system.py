@@ -11,11 +11,14 @@ reported, never hidden.
 from __future__ import annotations
 
 import ctypes
+import json
 import os
+import re
 import string
 import subprocess
 import winreg
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Protocol
 
 _PROCESS_QUERY_INFORMATION = 0x0400
@@ -24,6 +27,45 @@ _PROCESS_VM_READ = 0x0010
 _PROCESS_SET_QUOTA = 0x0100
 
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_MOVEFILE_DELAY_UNTIL_REBOOT = 0x00000004
+
+_APPX_TIMEOUT = 120.0
+_TASK_TIMEOUT = 120.0
+_SERVICES_ROOT = r"SYSTEM\CurrentControlSet\Services"
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f]")
+_TASK_COMMENT = re.compile(r"<!--\s*(\\[^<>\r\n]+?)\s*-->")
+_XML_DECLARATION = re.compile(r"^\s*<\?xml[^>]*\?>\s*", re.IGNORECASE)
+
+# (hive, subkey, architecture) triples that hold installed-program metadata.
+_UNINSTALL_ROOTS: tuple[tuple[str, str, str], ...] = (
+    ("HKLM", r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", "64"),
+    ("HKLM", r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall", "32"),
+    ("HKCU", r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", "64"),
+)
+
+_APPX_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+try {
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+} catch {
+    # Older hosts may reject the change; the JSON payload is ASCII-safe anyway.
+}
+$items = @(Get-AppxPackage | ForEach-Object {
+    [pscustomobject]@{
+        Name = [string]$_.Name
+        PackageFullName = [string]$_.PackageFullName
+        Version = [string]$_.Version
+        Publisher = [string]$_.Publisher
+        InstallLocation = [string]$_.InstallLocation
+        IsFramework = [bool]$_.IsFramework
+        IsResourcePackage = [bool]$_.IsResourcePackage
+        NonRemovable = [bool]$_.NonRemovable
+    }
+})
+if ($items.Count -eq 0) { '[]' } else {
+    ConvertTo-Json -InputObject $items -Compress
+}
+"""
 
 _DRIVE_REMOVABLE = 2
 _DRIVE_FIXED = 3
@@ -51,6 +93,93 @@ class ProcessInfo:
     name: str
 
 
+@dataclass(frozen=True)
+class CommandResult:
+    """Exit code and captured output of one external command."""
+
+    code: int
+    stdout: str = ""
+    stderr: str = ""
+
+
+@dataclass(frozen=True)
+class UninstallEntry:
+    """Raw values read from one ``Uninstall`` registry key.
+
+    ``values`` keeps the registry data types intact; normalization happens in
+    :mod:`filecleaner.uninstall` so this layer stays a thin reader.
+    """
+
+    key: str
+    hive: str
+    arch: str
+    values: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class UninstallScan:
+    """Entries plus per-root read problems worth surfacing to the user."""
+
+    entries: tuple[UninstallEntry, ...] = ()
+    warnings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class AppxEntry:
+    """One package reported by ``Get-AppxPackage``."""
+
+    name: str
+    package_full_name: str
+    version: str = ""
+    publisher: str = ""
+    install_location: str = ""
+    is_framework: bool = False
+    is_resource_package: bool = False
+    non_removable: bool = False
+
+
+@dataclass(frozen=True)
+class AppxScan:
+    """Packages plus command problems worth surfacing to the user."""
+
+    entries: tuple[AppxEntry, ...] = ()
+    warnings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ServiceEntry:
+    """Raw values of one service key, including its ``Parameters`` subkey."""
+
+    name: str
+    key: str
+    values: Mapping[str, object] = field(default_factory=dict)
+    parameters: Mapping[str, object] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ServiceScan:
+    """Services plus per-key read problems."""
+
+    entries: tuple[ServiceEntry, ...] = ()
+    warnings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class TaskEntry:
+    """One scheduled task name and its XML document; read-only."""
+
+    name: str
+    xml: str
+
+
+@dataclass(frozen=True)
+class TaskScan:
+    """Tasks plus command or parsing problems."""
+
+    entries: tuple[TaskEntry, ...] = ()
+    warnings: tuple[str, ...] = ()
+
+
 class SystemCallError(RuntimeError):
     """A Windows API or external command failed."""
 
@@ -60,9 +189,17 @@ class SystemApi(Protocol):
 
     def run_command(self, file: str, args: tuple[str, ...], timeout: float) -> int: ...
 
+    def run_capture(
+        self, file: str, args: tuple[str, ...], timeout: float
+    ) -> CommandResult: ...
+
     def start_task(self, full_name: str) -> None: ...
 
     def registry_key_exists(self, key: str) -> bool: ...
+
+    def registry_export(self, key: str, destination: str) -> None: ...
+
+    def delete_registry_tree(self, key: str) -> None: ...
 
     def registry_values(self, key: str) -> tuple[str, ...]: ...
 
@@ -91,6 +228,26 @@ class SystemApi(Protocol):
     def start_explorer(self) -> None: ...
 
     def catroot2_path(self) -> str: ...
+
+    def uninstall_entries(self) -> UninstallScan: ...
+
+    def appx_packages(self) -> AppxScan: ...
+
+    def service_entries(self) -> ServiceScan: ...
+
+    def scheduled_tasks(self) -> TaskScan: ...
+
+    def task_xml(self, name: str) -> str: ...
+
+    def task_exists(self, name: str) -> bool: ...
+
+    def delete_service(self, name: str) -> None: ...
+
+    def delete_task(self, name: str) -> None: ...
+
+    def schedule_delete_on_reboot(self, path: str) -> None: ...
+
+    def is_elevated(self) -> bool: ...
 
 
 class _PROCESS_MEMORY_COUNTERS(ctypes.Structure):
@@ -129,13 +286,28 @@ def _open_registry_key(key: str, access: int):
     return winreg.OpenKey(hive, subkey.lstrip("\\"), 0, access)
 
 
+def _reg_exe_key(key: str) -> str:
+    """Convert ``HKLM:\\Software\\...`` to the ``HKLM\\Software`` form reg.exe wants."""
+    drive, separator, subkey = key.strip().partition(":")
+    hive = drive.strip().upper()
+    if hive not in ("HKLM", "HKCU") or not separator or not subkey.strip("\\"):
+        raise ValueError(f"unsupported registry path: {key}")
+    return f"{hive}\\{subkey.lstrip('\\')}"
+
+
 class WindowsSystemApi:
     """Real Windows implementation used only by ``Environment``."""
 
     def run_command(self, file: str, args: tuple[str, ...], timeout: float) -> int:
+        return self.run_capture(file, args, timeout).code
+
+    def run_capture(
+        self, file: str, args: tuple[str, ...], timeout: float
+    ) -> CommandResult:
         try:
             completed = subprocess.run(
                 [file, *args],
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -146,7 +318,11 @@ class WindowsSystemApi:
             )
         except subprocess.TimeoutExpired as exc:
             raise SystemCallError(f"{file}: timed out after {timeout:.0f}s") from exc
-        return completed.returncode
+        return CommandResult(
+            completed.returncode,
+            completed.stdout or "",
+            completed.stderr or "",
+        )
 
     def start_task(self, full_name: str) -> None:
         code = self.run_command("schtasks.exe", ("/Run", "/TN", full_name), 120.0)
@@ -165,6 +341,28 @@ class WindowsSystemApi:
             _, value_count, _ = winreg.QueryInfoKey(handle)
             names = (winreg.EnumValue(handle, index)[0] for index in range(value_count))
             return tuple(name for name in names if name)
+
+    def registry_export(self, key: str, destination: str) -> None:
+        result = self.run_capture(
+            "reg.exe",
+            ("export", _reg_exe_key(key), destination, "/y"),
+            120.0,
+        )
+        if result.code != 0:
+            detail = (result.stderr or result.stdout).strip()
+            raise SystemCallError(
+                f"reg.exe export {key} exit code {result.code}: {detail}"
+            )
+
+    def delete_registry_tree(self, key: str) -> None:
+        result = self.run_capture(
+            "reg.exe", ("delete", _reg_exe_key(key), "/f"), 120.0
+        )
+        if result.code != 0:
+            detail = (result.stderr or result.stdout).strip()
+            raise SystemCallError(
+                f"reg.exe delete {key} exit code {result.code}: {detail}"
+            )
 
     def delete_registry_value(self, key: str, name: str) -> None:
         with _open_registry_key(key, winreg.KEY_SET_VALUE) as handle:
@@ -298,6 +496,356 @@ class WindowsSystemApi:
     def catroot2_path(self) -> str:
         root = os.environ.get("SystemRoot", r"C:\Windows")
         return os.path.join(root, "System32", "catroot2")
+
+    def uninstall_entries(self) -> UninstallScan:
+        entries: list[UninstallEntry] = []
+        warnings: list[str] = []
+        for hive, subkey, arch in _UNINSTALL_ROOTS:
+            root = f"{hive}:\\{subkey}"
+            try:
+                with _open_registry_key(root, winreg.KEY_READ) as handle:
+                    names = _subkey_names(handle)
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                warnings.append(f"{root}: {exc}")
+                continue
+            for name in names:
+                key = f"{root}\\{name}"
+                try:
+                    with _open_registry_key(key, winreg.KEY_READ) as handle:
+                        values = _read_registry_values(handle)
+                except OSError as exc:
+                    warnings.append(f"{key}: {exc}")
+                    continue
+                entries.append(UninstallEntry(key, hive, arch, values))
+        return UninstallScan(tuple(entries), tuple(warnings))
+
+    def appx_packages(self) -> AppxScan:
+        try:
+            completed = _run_powershell_capture(_APPX_SCRIPT, _APPX_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return AppxScan(
+                warnings=(f"Get-AppxPackage timed out after {_APPX_TIMEOUT:.0f}s",)
+            )
+        except OSError as exc:
+            return AppxScan(warnings=(f"powershell.exe: {exc}",))
+
+        if completed.returncode != 0:
+            detail = (completed.stderr or completed.stdout or "").strip()
+            return AppxScan(
+                warnings=(
+                    f"Get-AppxPackage exit code {completed.returncode}: {detail}",
+                )
+            )
+        return _parse_appx_output(completed.stdout or "")
+
+    def service_entries(self) -> ServiceScan:
+        root = f"HKLM:\\{_SERVICES_ROOT}"
+        entries: list[ServiceEntry] = []
+        warnings: list[str] = []
+        try:
+            with _open_registry_key(root, winreg.KEY_READ) as handle:
+                names = _subkey_names(handle)
+        except FileNotFoundError:
+            return ServiceScan()
+        except OSError as exc:
+            return ServiceScan(warnings=(f"{root}: {exc}",))
+
+        for name in names:
+            key = f"{root}\\{name}"
+            try:
+                with _open_registry_key(key, winreg.KEY_READ) as handle:
+                    values = _read_registry_values(handle)
+            except OSError as exc:
+                warnings.append(f"{key}: {exc}")
+                continue
+            parameters: dict[str, object] = {}
+            try:
+                with _open_registry_key(
+                    f"{key}\\Parameters", winreg.KEY_READ
+                ) as handle:
+                    parameters = _read_registry_values(handle)
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                warnings.append(f"{key}\\Parameters: {exc}")
+            entries.append(ServiceEntry(name, key, values, parameters))
+        return ServiceScan(tuple(entries), tuple(warnings))
+
+    def scheduled_tasks(self) -> TaskScan:
+        try:
+            code, stdout, stderr = _run_command_bytes(
+                "schtasks.exe", ("/Query", "/XML"), _TASK_TIMEOUT
+            )
+        except subprocess.TimeoutExpired:
+            return TaskScan(
+                warnings=(f"schtasks /Query /XML timed out after {_TASK_TIMEOUT:.0f}s",)
+            )
+        except OSError as exc:
+            return TaskScan(warnings=(f"schtasks.exe: {exc}",))
+        if code != 0:
+            detail = _decode_console(stderr or stdout).strip()
+            return TaskScan(
+                warnings=(
+                    f"schtasks /Query /XML exit code {code}: {detail}",
+                )
+            )
+        return _parse_task_dump(_decode_console(stdout))
+
+    def task_xml(self, name: str) -> str:
+        task = _valid_task_name(name)
+        try:
+            code, stdout, stderr = _run_command_bytes(
+                "schtasks.exe", ("/Query", "/TN", task, "/XML"), _TASK_TIMEOUT
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise SystemCallError(
+                f"schtasks /Query /TN {task} timed out after {_TASK_TIMEOUT:.0f}s"
+            ) from exc
+        except OSError as exc:
+            raise SystemCallError(f"schtasks.exe: {exc}") from exc
+        if code != 0:
+            detail = _decode_console(stderr or stdout).strip()
+            raise SystemCallError(
+                f"schtasks /Query /TN {task} exit code {code}: {detail}"
+            )
+        return _normalize_task_xml(_decode_console(stdout))
+
+    def task_exists(self, name: str) -> bool:
+        task = _valid_task_name(name)
+        result = self.run_capture(
+            "schtasks.exe", ("/Query", "/TN", task, "/XML"), _TASK_TIMEOUT
+        )
+        if result.code == 0:
+            return True
+        # A failed query is not proof of absence: access can be denied too.
+        # Fall back to the full task dump before concluding the task is gone.
+        scan = self.scheduled_tasks()
+        if scan.entries:
+            return any(
+                entry.name.casefold() == task.casefold()
+                for entry in scan.entries
+            )
+        detail = (result.stderr or result.stdout).strip()
+        raise SystemCallError(
+            f"schtasks /Query /TN {task} exit code {result.code}: {detail}"
+        )
+
+    def delete_service(self, name: str) -> None:
+        service = _valid_service_name(name)
+        result = self.run_capture("sc.exe", ("delete", service), _TASK_TIMEOUT)
+        if result.code != 0:
+            detail = (result.stderr or result.stdout).strip()
+            raise SystemCallError(
+                f"sc.exe delete {service} exit code {result.code}: {detail}"
+            )
+
+    def delete_task(self, name: str) -> None:
+        task = _valid_task_name(name)
+        result = self.run_capture(
+            "schtasks.exe", ("/Delete", "/TN", task, "/F"), _TASK_TIMEOUT
+        )
+        if result.code != 0:
+            detail = (result.stderr or result.stdout).strip()
+            raise SystemCallError(
+                f"schtasks /Delete /TN {task} exit code {result.code}: {detail}"
+            )
+
+    def schedule_delete_on_reboot(self, path: str) -> None:
+        text = (path or "").strip()
+        if not text or not os.path.isabs(text) or _CONTROL_CHARS.search(text):
+            raise ValueError(f"invalid path for reboot deletion: {path!r}")
+        kernel32 = _dll("kernel32")
+        kernel32.MoveFileExW.argtypes = [
+            ctypes.c_wchar_p,
+            ctypes.c_wchar_p,
+            ctypes.c_uint32,
+        ]
+        kernel32.MoveFileExW.restype = ctypes.c_bool
+        if not kernel32.MoveFileExW(text, None, _MOVEFILE_DELAY_UNTIL_REBOOT):
+            raise _last_error(f"MoveFileExW({text})")
+
+    def is_elevated(self) -> bool:
+        try:
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except (AttributeError, OSError):
+            return False
+
+
+def _subkey_names(handle) -> tuple[str, ...]:
+    """Return every subkey name; ``QueryInfoKey`` reports subkeys first."""
+    subkey_count, _, _ = winreg.QueryInfoKey(handle)
+    return tuple(winreg.EnumKey(handle, index) for index in range(subkey_count))
+
+
+def _read_registry_values(handle) -> dict[str, object]:
+    _, value_count, _ = winreg.QueryInfoKey(handle)
+    values: dict[str, object] = {}
+    for index in range(value_count):
+        name, value, _ = winreg.EnumValue(handle, index)
+        values[name] = value
+    return values
+
+
+def _valid_service_name(name: str) -> str:
+    text = (name or "").strip()
+    if (
+        not text
+        or text in (".", "..")
+        or "\\" in text
+        or "/" in text
+        or _CONTROL_CHARS.search(text)
+    ):
+        raise ValueError(f"invalid service name: {name!r}")
+    return text
+
+
+def _valid_task_name(name: str) -> str:
+    text = (name or "").strip()
+    if not text.startswith("\\") or text == "\\" or _CONTROL_CHARS.search(text):
+        raise ValueError(f"invalid task name: {name!r}")
+    parts = text.split("\\")
+    if any(part in ("", ".", "..") for part in parts[1:]):
+        raise ValueError(f"invalid task name: {name!r}")
+    return text
+
+
+def _parse_task_dump(text: str) -> TaskScan:
+    """Split ``schtasks /Query /XML`` output into named task XML documents."""
+    entries: list[TaskEntry] = []
+    warnings: list[str] = []
+    matches = list(_TASK_COMMENT.finditer(text))
+    for index, match in enumerate(matches):
+        name = match.group(1).strip()
+        boundary = (
+            matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        )
+        segment = text[match.end() : boundary]
+        start = segment.find("<Task")
+        end = segment.find("</Task>", start + 1)
+        if start < 0 or end < 0:
+            warnings.append(f"{name}: task XML not found")
+            continue
+        entries.append(TaskEntry(name, segment[start : end + len("</Task>")]))
+    if not matches and text.strip():
+        warnings.append("schtasks /Query /XML: no task XML found")
+    return TaskScan(tuple(entries), tuple(warnings))
+
+
+def _oem_encoding() -> str:
+    try:
+        return f"cp{ctypes.windll.kernel32.GetOEMCP()}"
+    except (AttributeError, OSError):
+        return "mbcs"
+
+
+def _decode_console(data: bytes) -> str:
+    """Decode redirected console output, preferring the OEM code page."""
+    if not data:
+        return ""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")) or b"\x00" in data[:64]:
+        try:
+            return data.decode("utf-16")
+        except UnicodeDecodeError:
+            pass
+    for encoding in ("utf-8", _oem_encoding()):
+        try:
+            return data.decode(encoding)
+        except (LookupError, UnicodeDecodeError):
+            continue
+    return data.decode("utf-8", "replace")
+
+
+def _normalize_task_xml(text: str) -> str:
+    """Drop the BOM and make the declaration match the UTF-8 backup file."""
+    text = text.lstrip("\ufeff")
+    if _XML_DECLARATION.match(text):
+        text = _XML_DECLARATION.sub(
+            '<?xml version="1.0" encoding="utf-8"?>\r\n', text, count=1
+        )
+    return text
+
+
+def _run_command_bytes(
+    file: str, args: tuple[str, ...], timeout: float
+) -> tuple[int, bytes, bytes]:
+    completed = subprocess.run(
+        [file, *args],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=timeout,
+        creationflags=_CREATE_NO_WINDOW,
+        check=False,
+    )
+    return completed.returncode, completed.stdout or b"", completed.stderr or b""
+
+
+def _run_powershell_capture(
+    script: str, timeout: float
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            script,
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        creationflags=_CREATE_NO_WINDOW,
+        check=False,
+    )
+
+
+def _parse_appx_output(stdout: str) -> AppxScan:
+    raw = (stdout or "").strip()
+    if not raw:
+        return AppxScan()
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        return AppxScan(warnings=(f"Get-AppxPackage: invalid JSON: {exc}",))
+    if isinstance(payload, dict):
+        payload = [payload]
+    if not isinstance(payload, list):
+        return AppxScan(warnings=("Get-AppxPackage: unexpected output",))
+
+    entries: list[AppxEntry] = []
+    for item in payload:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("Name") or "").strip()
+        full_name = str(item.get("PackageFullName") or "").strip()
+        if not name or not full_name:
+            continue
+        entries.append(
+            AppxEntry(
+                name=name,
+                package_full_name=full_name,
+                version=str(item.get("Version") or "").strip(),
+                publisher=str(item.get("Publisher") or "").strip(),
+                install_location=str(item.get("InstallLocation") or "").strip(),
+                is_framework=_as_bool(item.get("IsFramework")),
+                is_resource_package=_as_bool(item.get("IsResourcePackage")),
+                non_removable=_as_bool(item.get("NonRemovable")),
+            )
+        )
+    return AppxScan(tuple(entries))
+
+
+def _as_bool(value: object) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().casefold() == "true"
+    return bool(value)
 
 
 def _process_ids() -> tuple[int, ...]:
