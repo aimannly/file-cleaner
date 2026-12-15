@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 from pathlib import Path
@@ -657,6 +658,32 @@ def test_regular_files_handles_deep_tree_without_recursion(
         sys.setrecursionlimit(previous)
 
     assert files == [str(leaf)]
+
+
+def test_regular_files_orders_children_case_insensitively(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("b.txt", "A.txt", "C.txt"):
+        (tmp_path / name).write_bytes(b"x")
+    scanned = (tmp_path / "C.txt", tmp_path / "b.txt", tmp_path / "A.txt")
+
+    class Entry:
+        def __init__(self, path: Path) -> None:
+            self.path = str(path)
+            self.name = path.name
+
+    def fake_scandir(path: str):
+        return contextlib.nullcontext(
+            iter(Entry(item) for item in scanned)
+        )
+
+    monkeypatch.setattr("filecleaner.leftovers.os.scandir", fake_scandir)
+
+    assert list(_regular_files(str(tmp_path))) == [
+        str(tmp_path / "A.txt"),
+        str(tmp_path / "b.txt"),
+        str(tmp_path / "C.txt"),
+    ]
 
 
 def test_schedule_reboot_skips_missing_and_invalid_paths(tmp_path: Path) -> None:

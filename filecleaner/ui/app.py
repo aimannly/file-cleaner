@@ -98,8 +98,26 @@ class FileCleanerApp(App[None]):
                 for screen in self.screen_stack
             ):
                 self.push_screen(TooSmallScreen())
-        elif isinstance(self.screen, TooSmallScreen):
-            self.pop_screen()
+        else:
+            self._remove_small_terminal_overlays()
+
+    def _remove_small_terminal_overlays(self) -> None:
+        overlays = [
+            screen
+            for screen in self.screen_stack
+            if isinstance(screen, TooSmallScreen)
+        ]
+        for overlay in reversed(overlays):
+            if overlay is self.screen:
+                self.pop_screen()
+                continue
+            # Textual has no public API to drop a screen below the top one.
+            self._screen_stack.remove(overlay)
+
+            async def drop(screen: Screen[None] = overlay) -> None:
+                await screen.remove()
+
+            self.call_later(drop)
 
     def preview_theme(self, name: str) -> None:
         if name not in TEXTUAL_THEMES:
@@ -123,7 +141,10 @@ class FileCleanerApp(App[None]):
         return True
 
     def action_quit(self) -> None:
-        if getattr(self.screen, "blocks_exit", False):
+        if any(
+            getattr(screen, "blocks_exit", False)
+            for screen in self.screen_stack
+        ):
             self.notify(
                 t(self.language, "exec_wait"), severity="warning"
             )

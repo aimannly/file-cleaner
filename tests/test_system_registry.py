@@ -1,11 +1,47 @@
 from __future__ import annotations
 
 import contextlib
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 import filecleaner.system as system
+from filecleaner import __version__
+
+
+def test_modules_and_version_flag_work_without_winreg() -> None:
+    script = """
+import sys
+
+sys.modules["winreg"] = None
+
+import filecleaner.__main__ as entry
+import filecleaner.system as system
+import tools.rehearsal_m3_m4 as rehearsal
+
+assert system.winreg is None
+assert rehearsal.winreg is None
+try:
+    system._open_registry_key("HKLM:Software", 0)
+except system.SystemCallError:
+    pass
+else:
+    raise AssertionError("registry access must fail loudly")
+sys.argv = ["file-cleaner", "--version"]
+entry.main()
+"""
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip() == f"File Cleaner {__version__}"
 
 
 def test_uninstall_entries_reads_registry_subkeys(

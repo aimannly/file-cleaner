@@ -353,3 +353,29 @@ def test_terminal_overlay_is_not_stacked_above_a_modal(
             assert len(overlays) == 1
 
     asyncio.run(scenario())
+
+
+def test_terminal_overlay_is_removed_when_resize_clears_a_covered_modal(
+    tmp_path: Path,
+) -> None:
+    app = _make_app(tmp_path)
+
+    async def scenario() -> None:
+        async with app.run_test(size=(50, 16)) as pilot:
+            await pilot.pause()
+            assert isinstance(app.screen, TooSmallScreen)
+            help_screen = HelpScreen(app.language)
+            app.push_screen(help_screen)
+            await pilot.pause()
+            assert app.screen is help_screen
+
+            await pilot.resize_terminal(100, 30)
+            await pilot.pause()
+
+            assert not any(
+                isinstance(screen, TooSmallScreen)
+                for screen in app.screen_stack
+            )
+            assert app.screen is help_screen
+
+    asyncio.run(scenario())

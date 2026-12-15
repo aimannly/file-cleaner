@@ -24,10 +24,14 @@ import shutil
 import stat
 import sys
 import tempfile
-import winreg
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+
+try:
+    import winreg
+except ImportError:  # pragma: no cover - non-Windows hosts
+    winreg = None  # type: ignore[assignment]
 
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:

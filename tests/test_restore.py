@@ -115,12 +115,33 @@ def test_powershell_command_prefers_the_system_windows_powershell(
     assert _powershell_command()[0] == str(executable)
 
 
-def test_powershell_command_falls_back_to_a_bare_name(
+def test_powershell_command_fails_without_a_system_binary(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    missing = tmp_path / "missing"
+    monkeypatch.setenv("SystemRoot", str(missing))
+
+    with pytest.raises(FileNotFoundError, match="powershell.exe"):
+        _powershell_command()
+
+
+def test_windows_provider_reports_missing_system_powershell(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("SystemRoot", str(tmp_path / "missing"))
+    calls: list[tuple[str, ...]] = []
 
-    assert _powershell_command()[0] == "powershell.exe"
+    def runner(
+        command: tuple[str, ...], timeout: float
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        return _completed()
+
+    result = WindowsRestorePoints(runner=runner).create()
+
+    assert not result.ok
+    assert "powershell.exe" in result.message
+    assert calls == []
 
 
 def test_windows_provider_reports_timeout() -> None:

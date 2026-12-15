@@ -241,7 +241,7 @@ STRINGS: dict[str, dict[str, str]] = {
  'catalog_error_fmt': 'Katalog berisi {0} opsi, seharusnya 52. Periksa data katalog.',
  'catalog_duplicate_fmt': 'ID opsi duplikat ditemukan: {0}',
  'goodbye': 'Keluar. Tidak ada proses yang dibiarkan berjalan.',
- 'app_version': 'v1.2.2',
+ 'app_version': 'v1.2.3',
  'window_title': 'JunkCleaner',
  'too_small_title': 'JENDELA TERLALU KECIL',
  'too_small_message': 'Perbesar terminal minimal 60x20. Tekan tombol apa saja untuk memeriksa '
@@ -1019,7 +1019,7 @@ STRINGS: dict[str, dict[str, str]] = {
  'catalog_error_fmt': 'Catalog contains {0} options, expected 52. Check the catalog data.',
  'catalog_duplicate_fmt': 'Duplicate option ID found: {0}',
  'goodbye': 'Exited. No processes were left running.',
- 'app_version': 'v1.2.2',
+ 'app_version': 'v1.2.3',
  'window_title': 'JunkCleaner',
  'too_small_title': 'WINDOW TOO SMALL',
  'too_small_message': 'Resize the terminal to at least 60x20. Press any key to recheck.',

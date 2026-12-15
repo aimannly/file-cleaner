@@ -415,7 +415,9 @@ def _regular_files(root: str) -> Iterator[str]:
             continue
 
         with os.scandir(current) as entries:
-            children = list(entries)
+            children = sorted(
+                entries, key=lambda entry: (entry.name.casefold(), entry.name)
+            )
         stack.extend(entry.path for entry in reversed(children))
 
 

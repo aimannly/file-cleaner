@@ -380,6 +380,29 @@ def test_escape_from_summary_returns_to_main(tmp_path: Path) -> None:
     asyncio.run(_run_app(tmp_path, scenario))
 
 
+def test_quit_is_blocked_when_a_modal_covers_a_running_screen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario(app: FileCleanerApp, pilot: Pilot) -> None:
+        _add_selection(app, "flush_dns")
+        run = await _open_run(app, pilot, "d")
+        run.phase = "running"
+        app.push_screen(OpaqueScreen())
+        await pilot.pause()
+        assert isinstance(app.screen, OpaqueScreen)
+
+        exits: list[object] = []
+        monkeypatch.setattr(
+            app, "exit", lambda *args, **kwargs: exits.append(args)
+        )
+        app.action_quit()
+        await pilot.pause()
+
+        assert exits == []
+
+    asyncio.run(_run_app(tmp_path, scenario))
+
+
 def test_small_terminal_overlay_does_not_drop_run_result(
     tmp_path: Path,
 ) -> None:

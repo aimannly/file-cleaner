@@ -100,7 +100,7 @@ def _powershell_executable() -> str:
     ):
         if os.path.isfile(candidate):
             return candidate
-    return "powershell.exe"
+    raise FileNotFoundError(f"powershell.exe was not found under {root}")
 
 
 def _powershell_command() -> tuple[str, ...]:
@@ -183,7 +183,11 @@ class WindowsRestorePoints:
 
     def create(self) -> RestorePointResult:
         try:
-            completed = self._runner(_powershell_command(), self.timeout)
+            command = _powershell_command()
+        except OSError as exc:
+            return RestorePointResult(False, str(exc))
+        try:
+            completed = self._runner(command, self.timeout)
         except subprocess.TimeoutExpired:
             return RestorePointResult(
                 False,

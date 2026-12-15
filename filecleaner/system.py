@@ -16,10 +16,14 @@ import os
 import re
 import string
 import subprocess
-import winreg
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
+
+try:
+    import winreg
+except ImportError:  # pragma: no cover - non-Windows hosts
+    winreg = None  # type: ignore[assignment]
 
 from . import safety
 
@@ -75,13 +79,15 @@ _SHERB_NOCONFIRMATION = 0x00000001
 _SHERB_NOPROGRESSUI = 0x00000002
 _SHERB_NOSOUND = 0x00000004
 
-_REGISTRY_HIVES = {
-    "HKCU": winreg.HKEY_CURRENT_USER,
-    "HKLM": winreg.HKEY_LOCAL_MACHINE,
-    "HKCR": winreg.HKEY_CLASSES_ROOT,
-    "HKU": winreg.HKEY_USERS,
-    "HKCC": winreg.HKEY_CURRENT_CONFIG,
-}
+_REGISTRY_HIVES: dict[str, object] = {}
+if winreg is not None:
+    _REGISTRY_HIVES = {
+        "HKCU": winreg.HKEY_CURRENT_USER,
+        "HKLM": winreg.HKEY_LOCAL_MACHINE,
+        "HKCR": winreg.HKEY_CLASSES_ROOT,
+        "HKU": winreg.HKEY_USERS,
+        "HKCC": winreg.HKEY_CURRENT_CONFIG,
+    }
 
 # ``reg.exe`` accepts predeclared root abbreviations only for these five hives.
 _REG_EXE_HIVES = {
@@ -291,6 +297,8 @@ def _last_error(context: str) -> SystemCallError:
 
 
 def _open_registry_key(key: str, access: int):
+    if winreg is None:
+        raise SystemCallError("registry operations are only available on Windows")
     drive, separator, subkey = key.partition(":")
     hive = _REGISTRY_HIVES.get(drive.strip().upper())
     if hive is None or not separator or not subkey.strip("\\"):
