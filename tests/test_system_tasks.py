@@ -72,16 +72,16 @@ def test_decode_console_reads_utf8_output() -> None:
     assert system._decode_console(data) == "Task Name: Tâche"
 
 
-def test_normalize_task_xml_matches_the_utf8_backup_encoding() -> None:
+def test_normalize_task_xml_matches_the_utf16_backup_encoding() -> None:
     text = (
-        '\ufeff<?xml version="1.0" encoding="UTF-16"?>\r\r\n'
+        '\ufeff<?xml version="1.0" encoding="utf-8"?>\r\r\n'
         "<Task><Actions/></Task>"
     )
 
     normalized = system._normalize_task_xml(text)
 
-    assert normalized.startswith('<?xml version="1.0" encoding="utf-8"?>')
-    assert "UTF-16" not in normalized.splitlines()[0]
+    assert normalized.startswith('<?xml version="1.0" encoding="UTF-16"?>')
+    assert "utf-8" not in normalized.splitlines()[0].casefold()
     assert normalized.rstrip().endswith("</Task>")
 
 

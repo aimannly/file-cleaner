@@ -23,6 +23,7 @@ The `images/` folder also holds the source `.svg` for each screenshot.
 
 - Windows 10 or 11
 - Python 3.12 or newer
+- PyInstaller 6.22 or newer (optional, only to build the executable)
 - A terminal of at least 60x20 cells (the UI shows a blocking message below that)
 
 ## Install
@@ -49,6 +50,21 @@ python -m filecleaner
 Preferences (language, theme, saved selection profiles) are stored in
 `%LOCALAPPDATA%\FileCleaner\prefs.json`. Reports are written to
 `%LOCALAPPDATA%\FileCleaner\reports`.
+
+## Build a Windows executable
+
+PyInstaller is optional and only needed for the standalone build:
+
+```powershell
+python -m pip install -e ".[build]"
+.\build.ps1
+```
+
+`build.ps1` runs `FileCleaner.spec` and writes `dist\FileCleaner.exe`, a single
+console executable of about 13 MB. The spec bundles `filecleaner/ui/app.tcss`,
+Textual's data files and metadata, and Textual's lazy-loaded widget and driver
+modules. The executable is unsigned, so Windows SmartScreen may warn on first
+launch. The CI workflow builds the same spec for `v*` tags.
 
 ## Keys
 
@@ -144,8 +160,8 @@ failure, not as an empty target.
 # Run the whole test suite
 .\.venv\Scripts\python.exe -m pytest -q
 
-# Compile-check the package
-.\.venv\Scripts\python.exe -m compileall -q filecleaner tests app.py
+# Compile-check the package and tools
+.\.venv\Scripts\python.exe -m compileall -q filecleaner tests tools app.py
 ```
 
 The test suite covers catalog fidelity, path validation, engine dry-run/real
@@ -153,16 +169,32 @@ execution with fakes, size scans, disk snapshots, report formats (including
 HTML), preferences and profiles, localization, selection logic, and headless
 Textual screens (`App.run_test`).
 
+The destructive M3/M4 rehearsal is a manual tool, not part of pytest. It only
+touches objects it creates itself: a temporary folder tree, a unique `HKCU`
+uninstall key, and a disposable scheduled task. It removes them again, including
+on failure:
+
+```powershell
+.\.venv\Scripts\python.exe tools\rehearsal_m3_m4.py --yes
+```
+
+Add `--keep` to inspect the sandbox and backups. Without an elevated terminal
+the service and reboot-delete checks are reported as skipped. Read the tool's
+docstring before running it.
+
 GitHub Actions (`.github/workflows/ci.yml`) runs the test suite and byte-compile
 check on Windows with Python 3.12 and 3.13 for pushes to `main`, pull requests,
 version tags, and manual dispatch. Pushing a `v*` tag also builds
-`FileCleaner.exe` with PyInstaller and attaches `FileCleaner-windows-x64.zip` to
-the GitHub Release.
+`FileCleaner.exe` from `FileCleaner.spec` with PyInstaller and attaches
+`FileCleaner-windows-x64.zip` to the GitHub Release.
 
 ## Project layout
 
 ```
 app.py                  Launcher (delegates to filecleaner.__main__:main)
+FileCleaner.spec        PyInstaller spec for the standalone executable
+build.ps1               Local one-file build wrapper
+tools/                  Manual rehearsal tools (not part of the package)
 filecleaner/
   __main__.py           Console entry point (file-cleaner / python -m filecleaner)
   catalog.py            52 options, 8 categories, presets
@@ -186,5 +218,6 @@ tests/                  Pytest suite (fixtures and fakes only)
   Administrator rights. Failure is surfaced and requires acknowledgement before
   continuing.
 - Some system cleanup options require an elevated terminal.
-- The packaged `FileCleaner.exe` is built on `windows-latest` for each `v*` tag
-  and attached to the GitHub Release; there is no local build script.
+- The packaged `FileCleaner.exe` is built from `FileCleaner.spec` on
+  `windows-latest` for each `v*` tag and attached to the GitHub Release. The
+  same spec can be built locally with `build.ps1`.

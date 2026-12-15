@@ -6,8 +6,10 @@ shared svchost service, its service DLL) is missing.
 
 Cleanup re-validates every selected candidate, exports the service key or task
 XML before touching anything, and aborts before the first deletion when a
-backup fails. Services are removed with ``sc.exe delete`` and tasks with
-``schtasks /Delete /F``; both are argument vectors without a shell.
+backup fails. Task XML backups are UTF-16 with a BOM, the format Task Scheduler
+accepts through ``schtasks /Create /XML``. Services are removed with
+``sc.exe delete`` and tasks with ``schtasks /Delete /F``; both are argument
+vectors without a shell.
 """
 
 from __future__ import annotations
@@ -259,7 +261,8 @@ def delete_orphans(
         else:
             destination = backup_dir / f"{stamp}-{index:02d}-task-{slug}.xml"
             try:
-                destination.write_text(payload, encoding="utf-8")
+                # Task Scheduler only imports UTF-16 XML through /Create /XML.
+                destination.write_bytes(payload.encode("utf-16"))
             except OSError as exc:
                 return OrphanOutcome(
                     results=tuple(results),

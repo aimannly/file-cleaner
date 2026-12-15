@@ -758,11 +758,11 @@ def _decode_console(data: bytes) -> str:
 
 
 def _normalize_task_xml(text: str) -> str:
-    """Drop the BOM and make the declaration match the UTF-8 backup file."""
+    """Drop the BOM and make the declaration match the UTF-16 backup file."""
     text = text.lstrip("\ufeff")
     if _XML_DECLARATION.match(text):
         text = _XML_DECLARATION.sub(
-            '<?xml version="1.0" encoding="utf-8"?>\r\n', text, count=1
+            '<?xml version="1.0" encoding="UTF-16"?>\r\n', text, count=1
         )
     return text
 

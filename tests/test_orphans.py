@@ -219,7 +219,8 @@ def test_delete_task_backs_up_xml_then_removes_and_verifies(
     assert [result.outcome for result in outcome.results] == ["ok"]
     assert fake.task_deletes == [name]
     assert outcome.backups[0].path.suffix == ".xml"
-    assert outcome.backups[0].path.read_text(encoding="utf-8") == xml
+    assert outcome.backups[0].path.read_bytes().startswith(b"\xff\xfe")
+    assert outcome.backups[0].path.read_text(encoding="utf-16") == xml
 
 
 def test_delete_aborts_before_any_deletion_when_backup_fails(

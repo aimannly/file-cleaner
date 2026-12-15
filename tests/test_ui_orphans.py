@@ -146,7 +146,7 @@ def test_orphan_task_delete_writes_xml_backup(tmp_path: Path) -> None:
             if path.suffix == ".xml"
         ]
         assert len(xml_backups) == 1
-        assert xml_backups[0].read_text(encoding="utf-8") == xml
+        assert xml_backups[0].read_text(encoding="utf-16") == xml
 
     asyncio.run(_run_app(tmp_path, scenario, fake))
 
