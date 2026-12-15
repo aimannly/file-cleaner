@@ -20,6 +20,7 @@ from textual.widgets import Button, Header, Static
 
 from ..engine import Environment
 from ..i18n import t
+from ..models import SUCCESS_EXIT_CODES
 from ..restore import RestorePointProvider, RestorePointResult
 from ..uninstall import UninstallPlan
 from ..uninstaller import (
@@ -324,7 +325,7 @@ class UninstallScreen(Screen[bool]):
                 Text(
                     t(language, "uninstall_exit_fmt", outcome.exit_code),
                     style="bold"
-                    if outcome.exit_code not in (0, 3010, 1641)
+                    if outcome.exit_code not in SUCCESS_EXIT_CODES
                     else "",
                 )
             )
@@ -341,7 +342,7 @@ class UninstallScreen(Screen[bool]):
                     style="bold yellow",
                 )
             )
-        elif outcome.exit_code not in (0, 3010, 1641):
+        elif outcome.exit_code not in SUCCESS_EXIT_CODES:
             lines.append(Text(t(language, "uninstall_exit_note"), style="dim"))
 
         if outcome.registry_check_error:

@@ -111,6 +111,32 @@ def test_theme_picker_commits_to_preferences(tmp_path: Path) -> None:
     asyncio.run(_run_app(tmp_path, scenario))
 
 
+def test_theme_commit_rolls_back_when_prefs_cannot_be_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def locked(src: object, dst: object) -> None:
+        raise PermissionError("locked")
+
+    monkeypatch.setattr("filecleaner.prefs.os.replace", locked)
+
+    async def scenario(app: FileCleanerApp, pilot: Pilot) -> None:
+        await pilot.press("t")
+        await pilot.pause()
+        await pilot.press("down")
+        await pilot.pause()
+        assert app.theme == TEXTUAL_THEMES["midnight"]
+
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert isinstance(app.screen, MainScreen)
+        assert app.theme_name == "opencode"
+        assert app.theme == TEXTUAL_THEMES["opencode"]
+        assert not (tmp_path / "prefs.json").exists()
+
+    asyncio.run(_run_app(tmp_path, scenario))
+
+
 def test_theme_picker_marks_saved_theme(tmp_path: Path) -> None:
     prefs_path = tmp_path / "prefs.json"
     prefs_path.write_text(

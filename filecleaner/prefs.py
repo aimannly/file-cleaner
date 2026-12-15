@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -223,10 +224,20 @@ def save_preferences(prefs: Preferences, path: Path | None = None) -> None:
             for profile in prefs.profiles
         ]
     text = json.dumps(payload, indent=2, ensure_ascii=False)
-    temporary = target.with_name(target.name + ".tmp")
+    temporary: Path | None = None
     try:
-        temporary.write_text(text + "\n", encoding="utf-8", newline="\n")
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            newline="\n",
+            dir=target.parent,
+            prefix=target.name + ".",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            temporary = Path(handle.name)
+            handle.write(text + "\n")
         os.replace(temporary, target)
     finally:
-        if temporary.exists():
+        if temporary is not None:
             temporary.unlink(missing_ok=True)

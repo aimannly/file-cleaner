@@ -84,7 +84,6 @@ class MainScreen(Screen[None]):
         self.visible_ids: tuple[str, ...] = ()
         self._disk_space = None
         self._disk_error: str | None = None
-        self._disk_loaded = False
 
     def compose(self) -> ComposeResult:
         language = self.app.language
@@ -114,7 +113,6 @@ class MainScreen(Screen[None]):
 
     def _refresh_disk(self) -> None:
         self._disk_space, self._disk_error = self.app.disk_space()
-        self._disk_loaded = True
 
     def _build_categories(self) -> None:
         categories = self.query_one("#categories", OptionList)
@@ -609,14 +607,14 @@ class MainScreen(Screen[None]):
         if theme_name is None:
             self.app.revert_theme()
             return
-        self.app.commit_theme(theme_name)
-        self.notify(
-            t(
-                language,
-                "theme_saved_fmt",
-                t(language, f"theme_{theme_name}"),
+        if self.app.commit_theme(theme_name):
+            self.notify(
+                t(
+                    language,
+                    "theme_saved_fmt",
+                    t(language, f"theme_{theme_name}"),
+                )
             )
-        )
 
     def action_custom_add(self) -> None:
         self.app.push_screen(

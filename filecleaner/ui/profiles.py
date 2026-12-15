@@ -134,6 +134,11 @@ class ProfilesScreen(ModalScreen[SelectionProfile | None]):
     def on_mount(self) -> None:
         self._focus_list()
 
+    def on_screen_resume(self) -> None:
+        """Drop stale cosmetic press effects when this modal becomes active."""
+        for button in self.query(Button):
+            button.remove_class("-active")
+
     def _focus_list(self) -> None:
         listing = self.query_one("#profiles-list", OptionList)
         empty = self.query_one("#profiles-empty", Static)

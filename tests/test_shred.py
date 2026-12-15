@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -56,6 +57,30 @@ def test_shred_tree_missing_path_is_not_a_failure(tmp_path: Path) -> None:
 
     assert stats.items == 0
     assert stats.failed == 0
+
+
+def test_shred_tree_handles_deep_tree_without_recursion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    root = Path("deep")
+    root.mkdir()
+    current = root
+    for _ in range(80):
+        current = current / "d"
+        current.mkdir()
+    (current / "leaf.bin").write_bytes(b"x")
+
+    previous = sys.getrecursionlimit()
+    sys.setrecursionlimit(80)
+    try:
+        stats = shred_tree(str(root), passes=1)
+    finally:
+        sys.setrecursionlimit(previous)
+
+    assert stats.failed == 0
+    assert stats.items == 82  # 80 nested dirs + leaf + root
+    assert not root.exists()
 
 
 def test_shred_tree_does_not_follow_links(tmp_path: Path) -> None:

@@ -185,16 +185,20 @@ def delete_orphans(
     results: list[OrphanResult] = []
     valid: list[tuple[OrphanCandidate, str]] = []
     service_cache: dict[str, "ServiceEntry"] | None = None
+    service_error = ""
+    service_loaded = False
 
     for candidate in selected:
         if candidate.kind == "service":
             if not _valid_service_name(candidate.name):
                 results.append(_failed(candidate, message_key="orphans_invalid_name"))
                 continue
+            if not service_loaded:
+                service_loaded = True
+                service_cache, service_error = _service_map(api)
             if service_cache is None:
-                service_cache = _service_map(api, results, candidate)
-                if service_cache is None:
-                    continue
+                results.append(_failed(candidate, error=service_error))
+                continue
             entry = service_cache.get(candidate.name.casefold())
             if entry is None:
                 results.append(_skipped(candidate))
@@ -296,15 +300,12 @@ def delete_orphans(
 
 def _service_map(
     api: "SystemApi",
-    results: list[OrphanResult],
-    candidate: OrphanCandidate,
-) -> dict[str, "ServiceEntry"] | None:
+) -> tuple[dict[str, "ServiceEntry"] | None, str]:
     try:
         scan = api.service_entries()
     except Exception as exc:  # noqa: BLE001 - revalidation failure is a result
-        results.append(_failed(candidate, error=str(exc)))
-        return None
-    return {entry.name.casefold(): entry for entry in scan.entries}
+        return None, str(exc) or exc.__class__.__name__
+    return {entry.name.casefold(): entry for entry in scan.entries}, ""
 
 
 def _service_candidate(

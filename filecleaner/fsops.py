@@ -81,25 +81,37 @@ def measure(path: str) -> RemovalStats:
     stats = RemovalStats()
     try:
         info = _lstat(path)
+    except FileNotFoundError:
+        return stats
     except OSError as exc:
         stats.add_error(_describe(path, exc))
         return stats
 
-    stats.items += 1
-    if _is_reparse(info) or not stat.S_ISDIR(info.st_mode):
-        if not _is_reparse(info):
-            stats.bytes += info.st_size
-        return stats
+    stack: list[tuple[str, os.stat_result]] = [(path, info)]
+    while stack:
+        current, current_info = stack.pop()
+        stats.items += 1
+        if _is_reparse(current_info) or not stat.S_ISDIR(current_info.st_mode):
+            if not _is_reparse(current_info):
+                stats.bytes += current_info.st_size
+            continue
 
-    try:
-        with os.scandir(path) as entries:
-            children = list(entries)
-    except OSError as exc:
-        stats.add_error(_describe(path, exc))
-        return stats
+        try:
+            with os.scandir(current) as entries:
+                children = list(entries)
+        except OSError as exc:
+            stats.add_error(_describe(current, exc))
+            continue
 
-    for entry in children:
-        stats.merge(measure(entry.path))
+        for entry in children:
+            try:
+                child_info = _lstat(entry.path)
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                stats.add_error(_describe(entry.path, exc))
+                continue
+            stack.append((entry.path, child_info))
     return stats
 
 
@@ -113,42 +125,45 @@ def remove(path: str, dry_run: bool) -> RemovalStats:
         return measure(path)
 
     stats = RemovalStats()
-    try:
-        info = _lstat(path)
-    except FileNotFoundError:
-        stats.items = 0
-        return stats
-    except OSError as exc:
-        stats.add_error(_describe(path, exc))
-        return stats
-
-    if _is_reparse(info) or not stat.S_ISDIR(info.st_mode):
-        size = 0 if _is_reparse(info) else info.st_size
+    stack: list[tuple[str, bool]] = [(path, False)]
+    while stack:
+        current, expanded = stack.pop()
         try:
-            _remove_link_or_file(path, is_dir=stat.S_ISDIR(info.st_mode))
+            info = _lstat(current)
+        except FileNotFoundError:
+            continue
         except OSError as exc:
-            stats.add_error(_describe(path, exc))
-            return stats
-        stats.items = 1
-        stats.bytes = size
-        return stats
+            stats.add_error(_describe(current, exc))
+            continue
 
-    try:
-        with os.scandir(path) as entries:
-            children = list(entries)
-    except OSError as exc:
-        stats.add_error(_describe(path, exc))
-        return stats
+        if _is_reparse(info) or not stat.S_ISDIR(info.st_mode):
+            size = 0 if _is_reparse(info) else info.st_size
+            try:
+                _remove_link_or_file(current, is_dir=stat.S_ISDIR(info.st_mode))
+            except OSError as exc:
+                stats.add_error(_describe(current, exc))
+                continue
+            stats.items += 1
+            stats.bytes += size
+            continue
 
-    for entry in children:
-        stats.merge(remove(entry.path, dry_run=False))
+        if expanded:
+            try:
+                _force_rmdir(current)
+            except OSError as exc:
+                stats.add_error(_describe(current, exc))
+                continue
+            stats.items += 1
+            continue
 
-    try:
-        _force_rmdir(path)
-    except OSError as exc:
-        stats.add_error(_describe(path, exc))
-        return stats
-    stats.items += 1
+        try:
+            with os.scandir(current) as entries:
+                children = list(entries)
+        except OSError as exc:
+            stats.add_error(_describe(current, exc))
+            continue
+        stack.append((current, True))
+        stack.extend((entry.path, False) for entry in children)
     return stats
 
 

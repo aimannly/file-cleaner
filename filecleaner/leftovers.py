@@ -400,21 +400,23 @@ def schedule_leftovers(
 
 def _regular_files(root: str) -> Iterator[str]:
     """Yield regular files under *root* without following reparse points."""
-    try:
-        info = os.stat(root, follow_symlinks=False)
-    except FileNotFoundError:
-        return
-    if _is_reparse(info):
-        return
-    if not stat.S_ISDIR(info.st_mode):
-        if stat.S_ISREG(info.st_mode):
-            yield root
-        return
+    stack = [root]
+    while stack:
+        current = stack.pop()
+        try:
+            info = os.stat(current, follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        if _is_reparse(info):
+            continue
+        if not stat.S_ISDIR(info.st_mode):
+            if stat.S_ISREG(info.st_mode):
+                yield current
+            continue
 
-    with os.scandir(root) as entries:
-        children = list(entries)
-    for entry in children:
-        yield from _regular_files(entry.path)
+        with os.scandir(current) as entries:
+            children = list(entries)
+        stack.extend(entry.path for entry in reversed(children))
 
 
 def _path_candidates(plan: UninstallPlan) -> tuple[str, ...]:

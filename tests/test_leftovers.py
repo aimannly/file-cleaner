@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from filecleaner import safety
 from filecleaner.leftovers import (
     LeftoverCandidate,
     LeftoverScan,
+    _regular_files,
     check_uninstall_key,
     delete_leftovers,
     scan_leftovers,
@@ -632,6 +634,29 @@ def test_schedule_reboot_reports_failed_files(tmp_path: Path) -> None:
     assert result.items == 1
     assert result.failed == 1
     assert any("access denied" in error for error in result.errors)
+
+
+def test_regular_files_handles_deep_tree_without_recursion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    root = Path("deep")
+    root.mkdir()
+    current = root
+    for _ in range(80):
+        current = current / "d"
+        current.mkdir()
+    leaf = current / "leaf.bin"
+    leaf.write_bytes(b"x")
+
+    previous = sys.getrecursionlimit()
+    sys.setrecursionlimit(80)
+    try:
+        files = list(_regular_files(str(root)))
+    finally:
+        sys.setrecursionlimit(previous)
+
+    assert files == [str(leaf)]
 
 
 def test_schedule_reboot_skips_missing_and_invalid_paths(tmp_path: Path) -> None:

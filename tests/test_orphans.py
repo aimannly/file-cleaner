@@ -201,6 +201,27 @@ def test_delete_service_backs_up_then_removes_and_verifies(tmp_path: Path) -> No
     assert fake.registry_exports == [(key, str(outcome.backups[0].path))]
 
 
+def test_delete_service_scan_failure_is_not_retried(tmp_path: Path) -> None:
+    fake = _fake(
+        services=(
+            _service("GoneA", r"C:\Program Files\GoneA\svc.exe"),
+            _service("GoneB", r"C:\Program Files\GoneB\svc.exe"),
+        )
+    )
+    scan = scan_orphans(fake)
+    ids = {candidate.id for candidate in scan.candidates}
+    assert len(ids) == 2
+
+    fake.service_reads = 0
+    fake.service_error = RuntimeError("access denied")
+
+    outcome = delete_orphans(scan, ids, fake, backup_dir=tmp_path / "backups")
+
+    assert fake.service_reads == 1
+    assert [result.outcome for result in outcome.results] == ["failed", "failed"]
+    assert all("access denied" in result.errors[0] for result in outcome.results)
+
+
 def test_delete_task_backs_up_xml_then_removes_and_verifies(
     tmp_path: Path,
 ) -> None:

@@ -77,6 +77,15 @@ def test_clear_and_replace() -> None:
     assert selection.selected_ids == ()
 
 
+def test_replace_validates_before_dropping_current_selection() -> None:
+    selection = Selection(("user_temp", "recycle_bin"))
+
+    with pytest.raises(KeyError):
+        selection.replace(("flush_dns", "missing"))
+
+    assert selection.selected_ids == ("user_temp", "recycle_bin")
+
+
 def test_select_and_deselect_validate_ids() -> None:
     selection = Selection()
 

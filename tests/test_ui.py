@@ -5,6 +5,7 @@ import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
+import pytest
 from textual.pilot import Pilot
 from textual.widgets import OptionList, Static
 
@@ -205,6 +206,33 @@ def test_language_switch_updates_ui_and_saves_prefs(tmp_path: Path) -> None:
 
         saved = json.loads((tmp_path / "prefs.json").read_text(encoding="utf-8"))
         assert saved == {"language": "en", "theme": "opencode"}
+
+    asyncio.run(_run_app(tmp_path, scenario))
+
+
+def test_language_switch_rolls_back_when_prefs_cannot_be_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def locked(src: object, dst: object) -> None:
+        raise PermissionError("locked")
+
+    monkeypatch.setattr("filecleaner.prefs.os.replace", locked)
+
+    async def scenario(app: FileCleanerApp, pilot: Pilot) -> None:
+        await pilot.press("l")
+        await pilot.pause()
+        await pilot.press("down")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert app.language == "id"
+        assert app.title == "FILE CLEANER"
+        screen = app.screen
+        assert isinstance(screen, MainScreen)
+        assert _plain(screen.query_one("#main-title", Static)) == (
+            "File Sementara & Log Sistem"
+        )
+        assert not (tmp_path / "prefs.json").exists()
 
     asyncio.run(_run_app(tmp_path, scenario))
 

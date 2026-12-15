@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -37,11 +38,48 @@ def test_measure_counts_entries_and_bytes(tree: Path) -> None:
     assert stats.errors == []
 
 
-def test_measure_missing_path_reports_failure(tmp_path: Path) -> None:
+def test_measure_missing_path_is_empty_without_failure(tmp_path: Path) -> None:
     stats = measure(str(tmp_path / "nope"))
-    assert stats.failed == 1
+    assert stats.failed == 0
     assert stats.items == 0
-    assert stats.errors
+    assert stats.errors == []
+
+
+def test_remove_missing_path_is_empty_in_dry_and_real(tmp_path: Path) -> None:
+    for dry_run in (True, False):
+        stats = remove(str(tmp_path / "nope"), dry_run=dry_run)
+        assert stats.failed == 0
+        assert stats.items == 0
+
+
+def _build_deep_tree(root: Path, depth: int) -> Path:
+    root.mkdir()
+    current = root
+    for _ in range(depth):
+        current = current / "d"
+        current.mkdir()
+    (current / "leaf.tmp").write_bytes(b"x")
+    return root
+
+
+def test_measure_and_remove_handle_deep_tree_without_recursion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    root = _build_deep_tree(Path("deep"), depth=80)
+
+    previous = sys.getrecursionlimit()
+    sys.setrecursionlimit(80)
+    try:
+        measured = measure(str(root))
+        removed = remove(str(root), dry_run=False)
+    finally:
+        sys.setrecursionlimit(previous)
+
+    assert measured.failed == 0
+    assert measured.items == removed.items
+    assert removed.failed == 0
+    assert not root.exists()
 
 
 def test_remove_dry_run_does_not_change_anything(tree: Path) -> None:

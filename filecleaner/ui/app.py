@@ -106,12 +106,18 @@ class FileCleanerApp(App[None]):
     def revert_theme(self) -> None:
         self.theme = TEXTUAL_THEMES[self.theme_name]
 
-    def commit_theme(self, name: str) -> None:
+    def commit_theme(self, name: str) -> bool:
+        """Persist *name*; revert the live theme when saving fails."""
         if name not in THEMES:
             raise ValueError(f"unsupported theme: {name!r}")
+        previous = self.theme_name
         self.theme_name = name
         self.preview_theme(name)
-        self._save_preferences()
+        if not self._save_preferences():
+            self.theme_name = previous
+            self.revert_theme()
+            return False
+        return True
 
     def action_quit(self) -> None:
         if getattr(self.screen, "blocks_exit", False):
@@ -121,15 +127,22 @@ class FileCleanerApp(App[None]):
             return
         self.exit()
 
-    def set_language(self, language: str) -> None:
+    def set_language(self, language: str) -> bool:
+        """Persist *language*; revert UI text when saving fails."""
         if language not in SUPPORTED_LANGUAGES:
             raise ValueError(f"unsupported language: {language!r}")
         if language == self.language:
-            return
+            return True
+        previous = self.language
         self.language = language
         self.title = t(language, "app_title")
         self.sub_title = t(language, "app_version")
-        self._save_preferences()
+        if not self._save_preferences():
+            self.language = previous
+            self.title = t(previous, "app_title")
+            self.sub_title = t(previous, "app_version")
+            return False
+        return True
 
     def save_profile(self, profile: SelectionProfile) -> bool:
         """Insert or replace *profile* by case-insensitive name and persist."""

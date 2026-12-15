@@ -1746,7 +1746,7 @@ def t(lang: str, key: str, *args: object) -> str:
     if args:
         try:
             return text.format(*args)
-        except (IndexError, ValueError):
+        except (IndexError, KeyError, ValueError):
             return text
     return text
 

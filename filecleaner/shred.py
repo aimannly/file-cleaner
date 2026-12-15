@@ -68,47 +68,51 @@ def shred_tree(path: str, passes: int = DEFAULT_SHRED_PASSES) -> RemovalStats:
 
 
 def _shred(path: str, passes: int, stats: RemovalStats) -> None:
-    try:
-        info = os.stat(path, follow_symlinks=False)
-    except FileNotFoundError:
-        return
-    except OSError as exc:
-        stats.add_error(_describe(path, exc))
-        return
-
-    if _is_reparse(info) or not stat.S_ISDIR(info.st_mode):
-        if _is_reparse(info):
-            _remove_link(path, is_dir=stat.S_ISDIR(info.st_mode), stats=stats)
-            return
-        if not stat.S_ISREG(info.st_mode):
-            stats.add_error(f"{path}: unsupported file type")
-            return
+    stack: list[tuple[str, bool]] = [(path, False)]
+    while stack:
+        current, expanded = stack.pop()
         try:
-            size = overwrite_file(path, passes)
-            os.unlink(path)
+            info = os.stat(current, follow_symlinks=False)
+        except FileNotFoundError:
+            continue
         except OSError as exc:
-            stats.add_error(_describe(path, exc))
-            return
-        stats.items += 1
-        stats.bytes += size
-        return
+            stats.add_error(_describe(current, exc))
+            continue
 
-    try:
-        with os.scandir(path) as entries:
-            children = list(entries)
-    except OSError as exc:
-        stats.add_error(_describe(path, exc))
-        return
+        if _is_reparse(info) or not stat.S_ISDIR(info.st_mode):
+            if _is_reparse(info):
+                _remove_link(current, is_dir=stat.S_ISDIR(info.st_mode), stats=stats)
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                stats.add_error(f"{current}: unsupported file type")
+                continue
+            try:
+                size = overwrite_file(current, passes)
+                os.unlink(current)
+            except OSError as exc:
+                stats.add_error(_describe(current, exc))
+                continue
+            stats.items += 1
+            stats.bytes += size
+            continue
 
-    for entry in children:
-        _shred(entry.path, passes, stats)
+        if expanded:
+            try:
+                _force_rmdir(current)
+            except OSError as exc:
+                stats.add_error(_describe(current, exc))
+                continue
+            stats.items += 1
+            continue
 
-    try:
-        _force_rmdir(path)
-    except OSError as exc:
-        stats.add_error(_describe(path, exc))
-        return
-    stats.items += 1
+        try:
+            with os.scandir(current) as entries:
+                children = list(entries)
+        except OSError as exc:
+            stats.add_error(_describe(current, exc))
+            continue
+        stack.append((current, True))
+        stack.extend((entry.path, False) for entry in children)
 
 
 def _remove_link(path: str, *, is_dir: bool, stats: RemovalStats) -> None:

@@ -182,6 +182,29 @@ def test_stop_failure_is_reported_and_resume_skipped(folder: Path) -> None:
     assert result.failed == 1
     assert any("denied" in error for error in result.errors)
     assert ("start", "wuauserv") not in services.calls
+    assert folder.exists()
+    assert list(folder.iterdir())
+
+
+def test_stop_failure_resumes_services_stopped_before_it(folder: Path) -> None:
+    services = FakeServices(
+        running=("first_svc", "second_svc"),
+        stop_errors={"second_svc": "denied"},
+    )
+    option = make_option(
+        OperationKind.CLEAR_FOLDER,
+        {
+            "Paths": (str(folder),),
+            "StopServices": ("first_svc", "second_svc"),
+        },
+    )
+    (result,) = run_path_option(option, RunMode.REAL, Environment(services=services))
+
+    assert result.outcome is Outcome.FAILED
+    assert folder.exists()
+    assert ("start", "first_svc") in services.calls
+    assert "first_svc" in services.running
+    assert ("start", "second_svc") not in services.calls
 
 
 def test_restart_failure_is_a_warning_not_a_deletion_failure(folder: Path) -> None:
@@ -227,6 +250,14 @@ def test_custom_folders_validate_and_clear(folder: Path, tmp_path: Path) -> None
     assert list(folder.iterdir()) == []
     assert results[1].outcome is Outcome.FAILED
     assert results[1].message_key == "err_path_relative"
+
+
+def test_custom_folders_are_deduplicated(folder: Path) -> None:
+    results = run_custom_folders((str(folder), str(folder).upper()), RunMode.REAL)
+
+    assert len(results) == 1
+    assert results[0].outcome is Outcome.OK
+    assert list(folder.iterdir()) == []
 
 
 def test_run_plan_dispatches_system_option(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -15,7 +15,15 @@ from typing import TYPE_CHECKING
 
 from .. import safety
 from ..fsops import RemovalStats, measure, remove
-from ..models import ActionSpec, OperationKind, Option, Outcome, RunMode, TargetResult
+from ..models import (
+    SUCCESS_EXIT_CODES,
+    ActionSpec,
+    OperationKind,
+    Option,
+    Outcome,
+    RunMode,
+    TargetResult,
+)
 from ..services import resume, suspend
 from ..system import SystemCallError
 from .filesystem import _outcome
@@ -75,7 +83,7 @@ def _dism(option: Option, mode: RunMode, env: "Environment", api: "SystemApi") -
         code = api.run_command("dism.exe", args, _DISM_TIMEOUT)
     except Exception as exc:
         return _failure(option, display, str(exc), args=(str(exc),))
-    outcome = Outcome.OK if code in (0, 3010) else Outcome.FAILED
+    outcome = Outcome.OK if code in SUCCESS_EXIT_CODES else Outcome.FAILED
     return TargetResult(
         option_id=option.id,
         target=display,
@@ -383,7 +391,7 @@ def _trim(
     return TargetResult(
         option_id=option.id,
         target=target,
-        outcome=Outcome.OK,
+        outcome=Outcome.FAILED if errors else Outcome.OK,
         items=trimmed,
         failed=len(errors),
         errors=tuple(errors),
@@ -416,7 +424,7 @@ def _explorer(
         return TargetResult(
             option_id=option.id,
             target=target,
-            outcome=_outcome(stats, 0, RunMode.DRY, 0),
+            outcome=_outcome(stats, RunMode.DRY, 0),
             items=stats.items,
             bytes=stats.bytes,
             failed=stats.failed,
@@ -450,7 +458,7 @@ def _explorer(
     return TargetResult(
         option_id=option.id,
         target=target,
-        outcome=_outcome(stats, 0, RunMode.REAL, 0),
+        outcome=_outcome(stats, RunMode.REAL, 0),
         items=stats.items,
         bytes=stats.bytes,
         failed=stats.failed,

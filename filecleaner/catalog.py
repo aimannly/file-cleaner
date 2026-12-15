@@ -971,10 +971,6 @@ def preset_option_ids(preset_id: str) -> tuple[str, ...]:
 
 def validate_catalog() -> None:
     """Raise ``ValueError`` when the catalog is internally inconsistent."""
-    if len(CATEGORIES) != 8:
-        raise ValueError(f"expected 8 categories, found {len(CATEGORIES)}")
-    if len(ALL_OPTIONS) != 52:
-        raise ValueError(f"expected 52 options, found {len(ALL_OPTIONS)}")
     seen: set[str] = set()
     for category in CATEGORIES:
         if not category.options:

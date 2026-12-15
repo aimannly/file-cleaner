@@ -58,6 +58,14 @@ def test_t_returns_raw_text_when_formatting_fails() -> None:
     assert t("id", "exec_progress_fmt", "only-one-arg") == raw
 
 
+def test_t_returns_raw_text_when_named_placeholder_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(STRINGS["id"], "test_named_placeholder", "Value {missing}")
+
+    assert t("id", "test_named_placeholder", "arg") == "Value {missing}"
+
+
 def test_option_text_uses_english_catalog_when_available() -> None:
     name, description = option_text("en", "user_temp", "User Temp", "desc-id")
     assert name == "User Temp"

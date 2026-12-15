@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from textual.pilot import Pilot
-from textual.widgets import Input, OptionList, Static
+from textual.widgets import Button, Input, OptionList, Static
 
 from filecleaner.disk import DiskSpace
 from filecleaner.engine import Environment
@@ -287,6 +287,39 @@ def test_profiles_overwrite_requires_confirmation(tmp_path: Path) -> None:
         await pilot.pause()
         assert app.screen is profiles
         assert len(app.profiles) == 1
+
+    asyncio.run(_run_app(tmp_path, scenario))
+
+
+def test_profiles_reenter_after_cancel_ignores_stale_button_flash(
+    tmp_path: Path,
+) -> None:
+    """Esc then Enter must reopen the name dialog while the flash lingers."""
+
+    async def scenario(app: FileCleanerApp, pilot: Pilot) -> None:
+        screen = app.screen
+        assert isinstance(screen, MainScreen)
+        screen.selection.add("flush_dns")
+
+        await pilot.press("m")
+        await pilot.pause()
+        profiles = app.screen
+        assert isinstance(profiles, ProfilesScreen)
+        save = profiles.query_one("#profiles-save", Button)
+        save.active_effect_duration = 5.0
+
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, ProfileNameScreen)
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.screen is profiles
+        assert not save.has_class("-active")
+
+        save.focus()
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, ProfileNameScreen)
 
     asyncio.run(_run_app(tmp_path, scenario))
 

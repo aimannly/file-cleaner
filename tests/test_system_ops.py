@@ -47,7 +47,7 @@ def test_dism_dry_run_does_not_execute(env: Environment) -> None:
     assert env.system.commands == []
 
 
-@pytest.mark.parametrize("code", [0, 3010])
+@pytest.mark.parametrize("code", [0, 3010, 1641])
 def test_dism_success_exit_codes(env: Environment, code: int) -> None:
     option = make_option(OperationKind.DISM, {"Arguments": ("/online", "/Cleanup-Image")})
     env.system.command_codes[("dism.exe", ("/online", "/Cleanup-Image"))] = code
@@ -328,12 +328,12 @@ def test_trim_dry_run_counts_processes_without_trimming(env: Environment) -> Non
     assert env.system.trimmed == []
 
 
-def test_trim_reports_partial_failures(env: Environment) -> None:
+def test_trim_reports_partial_failures_as_failed(env: Environment) -> None:
     env.system.processes = (ProcessInfo(1, "a.exe"), ProcessInfo(2, "b.exe"))
     env.system.trim_failures.add(2)
     result = run_system_option(make_option(OperationKind.TRIM_WORKING_SET), RunMode.REAL, env)
 
-    assert result.outcome is Outcome.OK
+    assert result.outcome is Outcome.FAILED
     assert result.items == 1
     assert result.failed == 1
     assert "b.exe" in result.errors[0]

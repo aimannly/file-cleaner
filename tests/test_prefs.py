@@ -120,6 +120,9 @@ def test_save_replaces_existing_file_atomically(tmp_path: Path, monkeypatch: pyt
     monkeypatch.setattr("filecleaner.prefs.os.replace", tracking_replace)
     save_preferences(Preferences(language="en", theme="nord"), path)
     assert calls and calls[0][1] == str(path)
+    source = Path(calls[0][0])
+    assert source.parent == path.parent
+    assert source.name != f"{path.name}.tmp"
 
 
 def test_failed_write_leaves_no_temporary_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

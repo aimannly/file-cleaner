@@ -72,8 +72,10 @@ class Selection:
         self._selected.clear()
 
     def replace(self, option_ids: Iterable[str]) -> None:
-        self.clear()
-        self.select(option_ids)
+        validated = {option_id for option_id in option_ids}
+        for option_id in validated:
+            get_option(option_id)
+        self._selected = validated
 
     def select_preset(self, preset_id: str) -> None:
         self.replace(preset_option_ids(preset_id))

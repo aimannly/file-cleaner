@@ -14,6 +14,13 @@ from typing import Mapping
 
 from .disk import DiskSpace
 
+# Exit codes shared by DISM and the uninstaller. 3010/1641 both mean the
+# operation succeeded but Windows must restart; 1641 additionally means the
+# installer already started that restart.
+SUCCESS_EXIT_CODES = frozenset({0, 3010, 1641})
+REBOOT_REQUIRED_CODES = frozenset({3010, 1641})
+REBOOT_INITIATED_CODE = 1641
+
 
 class Safety(str, Enum):
     """Risk level shown next to an option.

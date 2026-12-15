@@ -37,7 +37,7 @@ def _patterns(action: ActionSpec) -> tuple[tuple[str, ...], tuple[str, ...]]:
     return primary, action.values("DeletePaths")
 
 
-def _outcome(stats: RemovalStats, missing: int, mode: RunMode, blocked: int) -> Outcome:
+def _outcome(stats: RemovalStats, mode: RunMode, blocked: int) -> Outcome:
     if stats.failed or blocked:
         return Outcome.FAILED
     if stats.items:
@@ -59,6 +59,7 @@ def run_path_option(option: Option, mode: RunMode, env: "Environment") -> tuple[
     stop_services = option.action.values("StopServices")
     states = ()
     controller = None
+    stop_failed = False
     if mode is RunMode.REAL and stop_services:
         controller = env.service_controller()
         states = suspend(stop_services, controller)
@@ -67,46 +68,50 @@ def run_path_option(option: Option, mode: RunMode, env: "Environment") -> tuple[
                 continue
             if state.existed:
                 stats.add_error(f"{state.name}: {state.error}")
+                stop_failed = True
             else:
                 warnings.append(f"{state.name}: service not found")
 
     try:
-        processed: set[str] = set()
-        for group, clear_contents in ((primary, True), (extra, False)):
-            for pattern in group:
-                matches = resolve_pattern(pattern)
-                if not matches:
-                    missing += 1
-                    continue
-                for raw_path in dedupe(matches):
-                    key = safety.path_key(raw_path)
-                    if key in processed:
+        # A service that holds the target still runs when stop_failed is set;
+        # deleting now would produce partial, misleading results.
+        if not stop_failed:
+            processed: set[str] = set()
+            for group, clear_contents in ((primary, True), (extra, False)):
+                for pattern in group:
+                    matches = resolve_pattern(pattern)
+                    if not matches:
+                        missing += 1
                         continue
-                    processed.add(key)
-                    check = safety.check_catalog_target(raw_path)
-                    if not check.ok:
-                        blocked += 1
-                        details.append(
-                            TargetResult(
-                                option_id=option.id,
-                                target=raw_path,
-                                outcome=Outcome.FAILED,
-                                failed=1,
-                                message_key=check.error_key,
-                                message_args=check.error_args,
+                    for raw_path in dedupe(matches):
+                        key = safety.path_key(raw_path)
+                        if key in processed:
+                            continue
+                        processed.add(key)
+                        check = safety.check_catalog_target(raw_path)
+                        if not check.ok:
+                            blocked += 1
+                            details.append(
+                                TargetResult(
+                                    option_id=option.id,
+                                    target=raw_path,
+                                    outcome=Outcome.FAILED,
+                                    failed=1,
+                                    message_key=check.error_key,
+                                    message_args=check.error_args,
+                                )
                             )
+                            continue
+                        target = check.path or raw_path
+                        should_clear = (
+                            clear_contents
+                            and option.action.kind in _CLEAR_CONTENTS
+                            and os.path.isdir(target)
                         )
-                        continue
-                    target = check.path or raw_path
-                    should_clear = (
-                        clear_contents
-                        and option.action.kind in _CLEAR_CONTENTS
-                        and os.path.isdir(target)
-                    )
-                    if should_clear:
-                        stats.merge(clear_folder(target, dry_run))
-                    else:
-                        stats.merge(remove(target, dry_run))
+                        if should_clear:
+                            stats.merge(clear_folder(target, dry_run))
+                        else:
+                            stats.merge(remove(target, dry_run))
     finally:
         if controller is not None and states:
             warnings.extend(resume(states, controller))
@@ -114,7 +119,7 @@ def run_path_option(option: Option, mode: RunMode, env: "Environment") -> tuple[
     summary = TargetResult(
         option_id=option.id,
         target=display,
-        outcome=_outcome(stats, missing, mode, blocked),
+        outcome=_outcome(stats, mode, blocked),
         items=stats.items,
         bytes=stats.bytes,
         failed=stats.failed,
@@ -129,6 +134,7 @@ def run_custom_folders(folders: tuple[str, ...], mode: RunMode) -> tuple[TargetR
     """Clear the contents of each user-supplied folder after validation."""
     dry_run = mode is RunMode.DRY
     results: list[TargetResult] = []
+    seen: set[str] = set()
     for raw in folders:
         check = safety.check_custom_folder(raw)
         if not check.ok:
@@ -144,12 +150,16 @@ def run_custom_folders(folders: tuple[str, ...], mode: RunMode) -> tuple[TargetR
             )
             continue
         path = check.path or raw
+        key = safety.path_key(path)
+        if key in seen:
+            continue
+        seen.add(key)
         stats = clear_folder(path, dry_run)
         results.append(
             TargetResult(
                 option_id=CUSTOM_FOLDER_ID,
                 target=path,
-                outcome=_outcome(stats, 0, mode, 0),
+                outcome=_outcome(stats, mode, 0),
                 items=stats.items,
                 bytes=stats.bytes,
                 failed=stats.failed,

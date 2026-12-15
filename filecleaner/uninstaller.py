@@ -11,18 +11,25 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
+from .models import (
+    REBOOT_INITIATED_CODE,
+    REBOOT_REQUIRED_CODES,
+    SUCCESS_EXIT_CODES,
+)
 from .restore import RestorePointProvider, RestorePointResult
 from .system import SystemApi
 from .uninstall import UninstallPlan
 
 DEFAULT_UNINSTALL_TIMEOUT = 900.0
-REBOOT_REQUIRED_CODES = frozenset({3010, 1641})
-_REBOOT_INITIATED_CODE = 1641
 
 
 @dataclass(frozen=True)
 class UninstallOutcome:
-    """Result of one uninstaller process plus its registry check."""
+    """Result of one uninstaller process plus its registry check.
+
+    ``error`` is reserved for launch/timeout failures; a process that ran but
+    exited with a non-success code is reported through ``exit_code``/``stderr``.
+    """
 
     ok: bool
     exit_code: int | None = None
@@ -75,9 +82,9 @@ def execute_plan(
     # 3010 and 1641 mean the uninstaller succeeded but Windows must restart.
     # 1641 additionally means the installer already started that restart.
     reboot_required = result.code in REBOOT_REQUIRED_CODES
-    reboot_initiated = result.code == _REBOOT_INITIATED_CODE
+    reboot_initiated = result.code == REBOOT_INITIATED_CODE
     ok = (
-        (result.code == 0 or reboot_required)
+        result.code in SUCCESS_EXIT_CODES
         and not registry_check_error
         and (still_registered is not True or reboot_required)
     )
