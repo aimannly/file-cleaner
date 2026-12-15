@@ -112,8 +112,6 @@ kegagalan sebagai keberhasilan.
 | --- | --- | --- | --- |
 | ![Ringkasan run](images/04-run-summary-100x30.png) | ![Konfirmasi run aktif](images/05-active-confirm-100x30.png) | ![Utama pada 60x20](images/06-main-60x20.png) | ![Terminal terlalu kecil](images/07-too-small-50x16.png) |
 
-Folder `images/` juga menyimpan sumber `.svg` untuk setiap tangkapan layar.
-
 ## Persyaratan
 
 - Windows 10 atau 11.

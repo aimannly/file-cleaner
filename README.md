@@ -107,8 +107,6 @@ never pretend a failure was a success.
 | --- | --- | --- | --- |
 | ![Run summary](images/04-run-summary-100x30.png) | ![Active-run confirmation](images/05-active-confirm-100x30.png) | ![Main at 60x20](images/06-main-60x20.png) | ![Terminal too small](images/07-too-small-50x16.png) |
 
-The `images/` folder also holds the source `.svg` for each screenshot.
-
 ## Requirements
 
 - Windows 10 or 11.
