@@ -1,20 +1,25 @@
 <h1 align="center">File Cleaner</h1>
 
 <p align="center">
-  <strong>Pembersih file sampah Windows yang aman dan jujur, dengan antarmuka terminal.</strong>
+  <strong>Pembersih file sampah Windows yang aman dan transparan, dengan antarmuka terminal.</strong>
 </p>
 
 <p align="center">
   <a href="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml"><img src="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml/badge.svg?branch=main" alt="Status CI"></a>
   <a href="https://github.com/aimannly/file-cleaner/releases/latest"><img src="https://img.shields.io/github/v/release/aimannly/file-cleaner?display_name=tag" alt="Rilis terbaru"></a>
-  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.3"><img src="https://img.shields.io/badge/version-1.2.3-blue.svg" alt="Versi 1.2.3"></a>
+  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.4"><img src="https://img.shields.io/badge/version-1.2.4-blue.svg" alt="Versi 1.2.4"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Lisensi MIT"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.12%2B-blue.svg" alt="Python 3.12 atau lebih baru"></a>
   <img src="https://img.shields.io/badge/platform-Windows-0078D6.svg" alt="Windows">
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <strong>Bahasa Indonesia</strong>
+  <a href="README.md">English</a> ·
+  <strong>Bahasa Indonesia</strong> ·
+  <a href="README.vi.md">Tiếng Việt</a> ·
+  <a href="README.fr.md">Français</a> ·
+  <a href="README.es.md">Español</a> ·
+  <a href="README.ko.md">한국어</a>
 </p>
 
 <p align="center">
@@ -24,18 +29,18 @@
 File Cleaner adalah alat pembersih Windows yang dibangun dengan Python dan
 [Textual](https://textual.textualize.io/). Aplikasi ini menghapus file
 sementara, cache, dan log; melakukan uninstall program melalui perintah yang
-telah divalidasi; membersihkan sisa file yang ditinggalkan uninstaller; serta
-menemukan service dan scheduled task yatim — dengan dry-run, konfirmasi
-eksplisit, System Restore point, dan laporan yang tidak pernah mengklaim
-kegagalan sebagai keberhasilan.
+sudah divalidasi; membersihkan sisa file yang ditinggalkan uninstaller; serta
+menemukan service dan scheduled task yatim. Setiap tindakan destruktif dijaga
+dengan dry-run, konfirmasi eksplisit, System Restore point, dan laporan yang
+tidak pernah menyajikan kegagalan sebagai keberhasilan.
 
 > [!WARNING]
-> File Cleaner menghapus file dan registry key. Mulailah dengan dry-run dan
-> baca ringkasannya. Penghapusan bersifat permanen.
+> File Cleaner menghapus file dan registry key secara permanen. Mulailah dengan
+> dry-run, baca ringkasannya dengan saksama, dan simpan backup untuk hal penting.
 
 ## Daftar isi
 
-- [Apa yang baru di v1.2.3](#apa-yang-baru-di-v123)
+- [Apa yang baru di v1.2.4](#apa-yang-baru-di-v124)
 - [Fitur](#fitur)
 - [Tangkapan layar](#tangkapan-layar)
 - [Persyaratan](#persyaratan)
@@ -55,27 +60,31 @@ kegagalan sebagai keberhasilan.
 - [Kontribusi](#kontribusi)
 - [Lisensi](#lisensi)
 
-## Apa yang baru di v1.2.3
+## Apa yang baru di v1.2.4
 
-Versi 1.2.3 adalah patch keamanan dan portabilitas:
+Versi 1.2.4 adalah rilis pengerasan keamanan:
 
-- **Keluar tetap terblokir di balik dialog.** Aksi keluar kini memeriksa seluruh
-  tumpukan layar, sehingga modal yang dibuka di atas pembersihan yang sedang
-  berjalan tidak bisa lagi melewati penjaga keluar.
-- **Overlay terminal kecil selalu bersih.** Mengubah ukuran terminal kembali
-  ke minimal 60x20 melepas overlay "terminal terlalu kecil" meskipun modal lain
-  dibuka di atasnya, tanpa menutup modal tersebut.
-- **Impor non-Windows berfungsi.** `winreg` diimpor secara opsional, sehingga
-  `file-cleaner --version` dan impor modul berjalan di luar Windows; operasi
-  registry tetap gagal dengan pesan jelas sebagai tidak tersedia.
-- **Tanpa fallback PATH untuk restore point.** Jika `powershell.exe` tidak ada
-  di bawah `%SystemRoot%`, pembuatan restore point gagal dengan error jelas
-  alih-alih mencari di `PATH`.
-- **Penjadwalan sisa file deterministik.** File yang dijadwalkan untuk dihapus
-  saat reboot diurutkan tanpa membedakan huruf besar/kecil, sehingga urutannya
-  sama di setiap filesystem.
+- **Catroot2 dibatalkan saat service gagal dihentikan.** Jika `cryptsvc` ada
+  tetapi tidak bisa dihentikan atau dicek statusnya, rename `catroot2`
+  dibatalkan dengan error yang jelas; service yang sempat dihentikan tetap
+  dipulihkan.
+- **Penghapusan cache Explorer bersifat fail-closed.** Jika Explorer berjalan
+  dan tidak bisa ditutup, tidak ada file cache yang dihapus; opsi gagal alih-alih
+  menghasilkan hasil sebagian.
+- **Runtime PyInstaller bersarang dilindungi.** Bundle `_MEIPASS` yang sedang
+  berjalan diperiksa di setiap node penghapusan rekursif, sehingga folder
+  `_MEI...` yang bersarang di bawah target tidak pernah dihapus.
+- **Lebih sedikit false positive orphan.** Service dan task dianggap orphan
+  hanya jika executable-nya benar-benar hilang; error akses, drive offline, dan
+  variabel akun-spesifik yang tidak terselesaikan dilewati sebagai tidak bisa
+  diverifikasi alih-alih ditawarkan untuk dihapus.
+- **Root sistem bukan target katalog.** Kecocokan persis untuk Windows, Program
+  Files, dan ProgramData ditolak oleh `check_catalog_target()`; subfolder yang
+  sah tetap diizinkan.
+- **Dokumentasi folder profil lebih jelas.** Aturan Custom Folder untuk subfolder
+  profil kini didokumentasikan dengan akurat; perilakunya tidak berubah.
 
-Executable mandiri dan arsip rilis dibangun dari tag `v1.2.3`, dan arsipnya
+Executable mandiri dan arsip rilis dibangun dari tag `v1.2.4`, dan arsipnya
 hanya berisi `FileCleaner.exe`.
 
 ## Fitur
@@ -91,9 +100,9 @@ hanya berisi `FileCleaner.exe`.
 - **System Restore point** dibuat dan diverifikasi sebelum operasi destruktif.
   Jika pembuatannya gagal, pembersihan berhenti kecuali Anda secara eksplisit
   menerima risikonya.
-- **Folder kustom** divalidasi sebelum dipakai: hanya path absolut, tanpa
-  wildcard, tanpa `..`, tanpa path UNC, bukan folder sistem/profil yang
-  dilindungi, dan tanpa rantai junction/symlink.
+- **Folder kustom tervalidasi.** Hanya path absolut, tanpa wildcard, tanpa `..`,
+  tanpa path UNC, bukan folder sistem/profil yang dilindungi, dan tanpa rantai
+  junction/symlink.
 - **Profil pilihan** menyimpan dan memulihkan pilihan Anda; folder divalidasi
   ulang saat profil dimuat.
 - **Pindai ukuran read-only** sebelum run, plus perubahan ruang kosong pada
@@ -111,11 +120,11 @@ hanya berisi `FileCleaner.exe`.
   uninstall, dengan backup `.reg` sebelum key apa pun dihapus.
 - **Shredding 3-pass best-effort** untuk file sisa, dengan batasannya
   dijelaskan di UI.
-- **Jadwalkan penghapusan saat restart berikutnya** melalui `MoveFileExW` untuk
-  file yang masih terkunci.
+- **Hapus saat restart berikutnya** melalui `MoveFileExW` untuk file yang masih
+  terkunci.
 - **Service dan task yatim** (`O`): service dan scheduled task yang target
-  executable-nya sudah hilang, dibersihkan dengan backup `.reg`/`.xml` dan
-  verifikasi setelah penghapusan.
+  executable-nya benar-benar hilang, dibersihkan dengan backup `.reg`/`.xml` dan
+  verifikasi setelah penghapusan. Target yang tidak bisa diverifikasi dilewati.
 - **Backup sebelum hapus.** Setiap langkah destruktif mengekspor registry key
   atau XML task terlebih dahulu, dan membatalkan seluruh operasi sebelum
   penghapusan pertama jika backup gagal.
@@ -133,9 +142,9 @@ hanya berisi `FileCleaner.exe`.
 | --- | --- | --- |
 | ![Layar utama](images/01-main-100x30.png) | ![Pemilih tema](images/02-theme-picker-100x30.png) | ![Folder kustom](images/03-custom-folders-100x30.png) |
 
-| Ringkasan run | Konfirmasi run aktif | Utama (60x20) | Terlalu kecil (50x16) |
+| Ringkasan dry-run | Konfirmasi run aktif | Utama (60x20) | Terlalu kecil (50x16) |
 | --- | --- | --- | --- |
-| ![Ringkasan run](images/04-run-summary-100x30.png) | ![Konfirmasi run aktif](images/05-active-confirm-100x30.png) | ![Utama pada 60x20](images/06-main-60x20.png) | ![Terminal terlalu kecil](images/07-too-small-50x16.png) |
+| ![Ringkasan dry-run](images/04-run-summary-100x30.png) | ![Konfirmasi run aktif](images/05-active-confirm-100x30.png) | ![Utama pada 60x20](images/06-main-60x20.png) | ![Terminal terlalu kecil](images/07-too-small-50x16.png) |
 
 ## Persyaratan
 
@@ -154,12 +163,12 @@ hanya berisi `FileCleaner.exe`.
 
 ### Executable mandiri
 
-1. Buka [rilis v1.2.3](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.3)
+1. Buka [rilis v1.2.4](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.4)
    (atau [rilis terbaru](https://github.com/aimannly/file-cleaner/releases/latest)).
 2. Unduh `FileCleaner-windows-x64.zip` dan ekstrak `FileCleaner.exe`.
 3. Jalankan dari Windows Terminal, PowerShell, atau terminal lain.
 
-Rilis saat ini adalah v1.2.3; jalankan `FileCleaner.exe --version` untuk
+Rilis saat ini adalah v1.2.4; jalankan `FileCleaner.exe --version` untuk
 memastikannya. Arsip hanya berisi executable (sekitar 14 MB). File ini belum
 ditandatangani, jadi Windows SmartScreen mungkin memperingatkan saat pertama
 dijalankan: pilih **More info → Run anyway**.
@@ -317,8 +326,10 @@ lalu:
 ### Service dan task yatim
 
 Tekan `O` untuk memindai service dan scheduled task yang target executable-nya
-(atau, untuk service `svchost` bersama, service DLL-nya) sudah hilang. Pemindaian
-bersifat read-only.
+(atau, untuk service `svchost` bersama, service DLL-nya) benar-benar hilang.
+Pemindaian bersifat read-only. Target yang tidak bisa diverifikasi — karena
+error akses, drive offline, atau variabel akun-spesifik yang tidak
+terselesaikan — dilewati alih-alih ditampilkan sebagai orphan.
 
 Item terpilih di-backup sebelum dihapus: ekspor `.reg` untuk key service dan XML
 task untuk scheduled task. Jika satu backup gagal, tidak ada item yang dihapus.
@@ -345,6 +356,11 @@ mengklaim berhasil.
   hanya menjadi peringatan.
 - Reparse point (junction/symlink) dihapus sebagai link dan tidak pernah
   diikuti, sehingga tidak dapat mengalihkan penghapusan ke tempat lain.
+- Penghapusan rekursif memeriksa setiap node terhadap runtime PyInstaller yang
+  sedang berjalan, sehingga aplikasi tidak dapat menghapus file aktifnya
+  sendiri.
+- Root persis Windows, Program Files, dan ProgramData ditolak sebagai target
+  katalog; subfolder yang sah tetap diizinkan.
 - File read-only mendapat satu percobaan ulang permission, seperti `-Force` di
   PowerShell.
 - Path folder dari pengguna tidak pernah dimasukkan ke perintah shell.
@@ -447,7 +463,7 @@ filecleaner/
   system.py             API Windows di balik antarmuka yang dapat di-inject
   ui/                   Layar, dialog, bantuan, tema, TCSS Textual
 tests/                  Suite pytest (hanya fixture dan fake)
-images/                 Tangkapan layar (PNG) dan sumber yang dapat diedit (SVG)
+images/                 Tangkapan layar README (PNG)
 ```
 
 ## Batasan

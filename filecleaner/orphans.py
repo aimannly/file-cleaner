@@ -2,7 +2,9 @@
 
 Scanning is read-only: service registry keys and task XML are inspected but
 never modified. A candidate is an orphan only when its executable (or, for a
-shared svchost service, its service DLL) is missing.
+shared svchost service, its service DLL) is definitely missing; targets that
+cannot be verified (access errors, offline drives, unresolved account-specific
+variables) are skipped instead.
 
 Cleanup re-validates every selected candidate, exports the service key or task
 XML before touching anything, and aborts before the first deletion when a
@@ -17,9 +19,11 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import stat
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -36,6 +40,28 @@ _SAFE_FILENAME = re.compile(r"[^A-Za-z0-9._-]+")
 _SERVICE_REASON_MISSING_IMAGE = "missing_image"
 _SERVICE_REASON_MISSING_DLL = "missing_service_dll"
 _TASK_REASON_MISSING_COMMAND = "missing_command"
+
+# Environment variables that have the same meaning for every account and
+# service context. Account-specific variables (USERPROFILE, TEMP, ...) are not
+# expanded because a service or task may run under a different profile.
+_MACHINE_ENV_VARS = {
+    "systemroot": "SystemRoot",
+    "windir": "windir",
+    "systemdrive": "SystemDrive",
+    "programfiles": "ProgramFiles",
+    "programfiles(x86)": "ProgramFiles(x86)",
+    "programdata": "ProgramData",
+    "allusersprofile": "ALLUSERSPROFILE",
+    "commonprogramfiles": "CommonProgramFiles",
+    "commonprogramfiles(x86)": "CommonProgramFiles(x86)",
+}
+_ENV_VAR = re.compile(r"%([^%]+)%")
+
+
+class _TargetState(str, Enum):
+    PRESENT = "present"
+    MISSING = "missing"
+    UNKNOWN = "unknown"
 
 
 @dataclass(frozen=True)
@@ -283,9 +309,15 @@ def delete_orphans(
         backups.append(OrphanBackup(candidate.kind, candidate.name, destination))
 
     for candidate, payload in valid:
-        if os.path.isfile(candidate.target):
+        state = _target_state(candidate.target)
+        if state is _TargetState.PRESENT:
             results.append(
                 _skipped(candidate, message_key="orphans_target_restored")
+            )
+            continue
+        if state is _TargetState.UNKNOWN:
+            results.append(
+                _skipped(candidate, message_key="orphans_skip_target")
             )
             continue
         if candidate.kind == "service":
@@ -319,7 +351,10 @@ def _service_candidate(
             "service", entry.name, "orphans_skip_image"
         )
 
-    if os.path.isfile(image):
+    image_state = _target_state(image)
+    if image_state is _TargetState.UNKNOWN:
+        return None, OrphanSkip("service", entry.name, "orphans_skip_target")
+    if image_state is _TargetState.PRESENT:
         dll_raw = _text(entry.parameters.get("ServiceDll")).strip()
         if dll_raw and _service_type(entry) & _SERVICE_SHARE_PROCESS:
             dll = program_path(dll_raw)
@@ -327,7 +362,12 @@ def _service_candidate(
                 return None, OrphanSkip(
                     "service", entry.name, "orphans_skip_target"
                 )
-            if not os.path.isfile(dll):
+            dll_state = _target_state(dll)
+            if dll_state is _TargetState.UNKNOWN:
+                return None, OrphanSkip(
+                    "service", entry.name, "orphans_skip_target"
+                )
+            if dll_state is _TargetState.MISSING:
                 return (
                     OrphanCandidate(
                         id=f"service:{entry.name.casefold()}",
@@ -370,8 +410,11 @@ def _task_candidate(
     paths = [program_path(command) for command in commands]
     if any(not path for path in paths):
         return None, OrphanSkip("task", name, "orphans_skip_target")
-    if any(os.path.isfile(path) for path in paths):
+    states = [_target_state(path) for path in paths]
+    if any(state is _TargetState.PRESENT for state in states):
         return None, None
+    if any(state is _TargetState.UNKNOWN for state in states):
+        return None, OrphanSkip("task", name, "orphans_skip_target")
     return (
         OrphanCandidate(
             id=f"task:{name.casefold()}",
@@ -400,12 +443,35 @@ def task_commands(xml: str) -> tuple[str, ...]:
     return tuple(commands)
 
 
+def _expand_machine_vars(text: str) -> str:
+    def replace(match: re.Match[str]) -> str:
+        canonical = _MACHINE_ENV_VARS.get(match.group(1).casefold())
+        if canonical is None:
+            return match.group(0)
+        return os.environ.get(canonical, match.group(0))
+
+    return _ENV_VAR.sub(replace, text)
+
+
+def _target_state(path: str) -> _TargetState:
+    try:
+        info = os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return _TargetState.MISSING
+    except (OSError, ValueError):
+        return _TargetState.UNKNOWN
+    if stat.S_ISREG(info.st_mode):
+        return _TargetState.PRESENT
+    return _TargetState.UNKNOWN
+
+
 def program_path(raw: str) -> str:
     """Resolve the executable path from a service image or task command.
 
     Quoted paths, unquoted paths with arguments, ``\\SystemRoot\\``,
-    ``\\??\\``, and environment variables are handled. ``""`` means the value
-    cannot be resolved safely and must not be treated as an orphan.
+    ``\\??\\``, and machine-wide environment variables are handled.
+    Account-specific or unknown variables are left unresolved; ``""`` means
+    the value cannot be resolved safely and must not be treated as an orphan.
     """
     text = (raw or "").strip()
     if not text:
@@ -416,7 +482,7 @@ def program_path(raw: str) -> str:
             return ""
         text = text[1:end]
     else:
-        expanded = os.path.expandvars(text)
+        expanded = _expand_machine_vars(text)
         match = re.match(
             r"(?i)^(.+?\.(?:exe|com|bat|cmd|ps1|vbs|js|dll|sys|scr|cpl))"
             r"(?:\s|$)",
@@ -431,7 +497,7 @@ def program_path(raw: str) -> str:
         else:
             text = text.split()[0]
     text = text.strip().strip('"')
-    text = os.path.expandvars(text)
+    text = _expand_machine_vars(text)
     if "%" in text:
         return ""
 

@@ -156,6 +156,15 @@ def test_catalog_target_rejects_protected_profile_dirs(fake_profile: Path) -> No
 
 
 @WINDOWS_ONLY
+def test_catalog_target_rejects_system_roots_but_allows_subfolders() -> None:
+    for root in safety.system_roots():
+        assert check_catalog_target(root).error_key == "err_system_path_fmt"
+        assert check_catalog_target(root + os.sep).error_key == "err_system_path_fmt"
+        subfolder = check_catalog_target(os.path.join(root, "Subfolder"))
+        assert subfolder.ok, subfolder.error_key
+
+
+@WINDOWS_ONLY
 def test_catalog_target_missing_path_is_not_an_error(tmp_path: Path) -> None:
     check = check_catalog_target(str(tmp_path / "absent"))
     assert check.ok, check.error_key

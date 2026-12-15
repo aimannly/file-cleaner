@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import pytest
+
 from filecleaner.orphans import (
     check_service_name,
     check_task_name,
@@ -77,6 +79,18 @@ def test_program_path_expands_systemroot_and_rejects_unknown_vars() -> None:
         windows + r"\System32\svchost.exe"
     )
     assert program_path("%MISSING_VAR_FC%\\tool.exe") == ""
+
+
+def test_program_path_only_expands_machine_wide_variables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("USERPROFILE", r"C:\Users\Other")
+    assert program_path(r"%USERPROFILE%\App\svc.exe") == ""
+
+    monkeypatch.setenv("ProgramData", r"C:\ProgramData")
+    assert program_path(r"%ProgramData%\Vendor\svc.exe") == os.path.normpath(
+        r"C:\ProgramData\Vendor\svc.exe"
+    )
 
 
 def test_task_commands_reads_exec_nodes() -> None:
@@ -158,6 +172,78 @@ def test_scan_finds_missing_task_command_and_hides_microsoft_tasks() -> None:
 
     assert [candidate.name for candidate in scan.candidates] == [missing]
     assert scan.hidden_system_tasks == 1
+
+
+def test_scan_uses_real_target_state_for_present_and_missing(
+    tmp_path: Path,
+) -> None:
+    present = tmp_path / "present.exe"
+    present.write_bytes(b"x")
+    missing = tmp_path / "gone" / "svc.exe"
+    fake = _fake(
+        services=(
+            _service("PresentSvc", str(present)),
+            _service("MissingSvc", str(missing)),
+        )
+    )
+
+    scan = scan_orphans(fake)
+
+    assert [candidate.name for candidate in scan.candidates] == ["MissingSvc"]
+
+
+def test_scan_skips_unreadable_service_target_as_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    denied = tmp_path / "denied" / "svc.exe"
+    denied.parent.mkdir()
+    real_stat = os.stat
+
+    def guarded_stat(path, *args, **kwargs):
+        if os.path.normcase(str(path)) == os.path.normcase(str(denied)):
+            raise PermissionError(13, "Access is denied", str(path))
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr("filecleaner.orphans.os.stat", guarded_stat)
+    fake = _fake(services=(_service("DeniedSvc", str(denied)),))
+
+    scan = scan_orphans(fake)
+
+    assert scan.candidates == ()
+    assert [(skip.name, skip.reason_key) for skip in scan.skipped] == [
+        ("DeniedSvc", "orphans_skip_target")
+    ]
+
+
+def test_scan_skips_task_when_any_command_is_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    missing = tmp_path / "gone" / "one.exe"
+    denied = tmp_path / "denied" / "two.exe"
+    denied.parent.mkdir()
+    real_stat = os.stat
+
+    def guarded_stat(path, *args, **kwargs):
+        if os.path.normcase(str(path)) == os.path.normcase(str(denied)):
+            raise PermissionError(13, "Access is denied", str(path))
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr("filecleaner.orphans.os.stat", guarded_stat)
+    name = r"\Vendor\Mixed"
+    xml = (
+        f'<Task xmlns="{TASK_NS}"><Actions>'
+        f"<Exec><Command>{missing}</Command></Exec>"
+        f"<Exec><Command>{denied}</Command></Exec>"
+        "</Actions></Task>"
+    )
+    fake = _fake(tasks=(TaskEntry(name, xml),))
+
+    scan = scan_orphans(fake)
+
+    assert scan.candidates == ()
+    assert [(skip.name, skip.reason_key) for skip in scan.skipped] == [
+        (name, "orphans_skip_target")
+    ]
 
 
 def test_scan_skips_unreadable_and_unparseable_entries() -> None:
@@ -302,6 +388,32 @@ def test_delete_skips_targets_that_changed_since_the_scan(
     )
 
     assert [result.outcome for result in outcome.results] == ["skipped"]
+    assert fake.service_deletes == []
+    assert fake.registry_exports == []
+
+
+def test_delete_skips_when_target_cannot_be_verified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "gone" / "svc.exe"
+    fake = _fake(services=(_service("GoneSvc", str(target)),))
+    scan = scan_orphans(fake)
+    assert len(scan.candidates) == 1
+
+    real_stat = os.stat
+
+    def guarded_stat(path, *args, **kwargs):
+        if os.path.normcase(str(path)) == os.path.normcase(str(target)):
+            raise PermissionError(13, "Access is denied", str(path))
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr("filecleaner.orphans.os.stat", guarded_stat)
+    outcome = delete_orphans(
+        scan, {scan.candidates[0].id}, fake, backup_dir=tmp_path / "backups"
+    )
+
+    assert [result.outcome for result in outcome.results] == ["skipped"]
+    assert outcome.backups == ()
     assert fake.service_deletes == []
     assert fake.registry_exports == []
 

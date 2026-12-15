@@ -161,6 +161,26 @@ def test_clear_folder_skips_pyinstaller_runtime(
     assert not (tree / "a.tmp").exists()
 
 
+def test_clear_folder_skips_nested_pyinstaller_runtime(
+    monkeypatch: pytest.MonkeyPatch, tree: Path
+) -> None:
+    runtime = tree / "sub" / "_MEI12345"
+    runtime.mkdir()
+    (runtime / "python312.dll").write_bytes(b"keep")
+    monkeypatch.setattr(
+        "filecleaner.fsops.sys._MEIPASS", str(runtime), raising=False
+    )
+
+    stats = clear_folder(str(tree), dry_run=False)
+
+    assert (runtime / "python312.dll").exists()
+    assert not (tree / "a.tmp").exists()
+    assert not (tree / "sub" / "b.bin").exists()
+    # The sub folder cannot be removed while the protected runtime remains.
+    assert stats.failed == 1
+    assert stats.items == 2
+
+
 def test_clear_folder_refuses_runtime_root(
     monkeypatch: pytest.MonkeyPatch, tree: Path
 ) -> None:

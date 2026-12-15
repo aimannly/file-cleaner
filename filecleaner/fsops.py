@@ -128,6 +128,10 @@ def remove(path: str, dry_run: bool) -> RemovalStats:
     stack: list[tuple[str, bool]] = [(path, False)]
     while stack:
         current, expanded = stack.pop()
+        # A runtime bundle may be nested below the requested folder; never
+        # descend into or delete any part of the running application's files.
+        if _inside_runtime(current):
+            continue
         try:
             info = _lstat(current)
         except FileNotFoundError:

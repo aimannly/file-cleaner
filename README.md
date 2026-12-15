@@ -1,20 +1,25 @@
 <h1 align="center">File Cleaner</h1>
 
 <p align="center">
-  <strong>A safe, honest Windows junk-file cleaner with a terminal UI.</strong>
+  <strong>A safe, transparent Windows junk-file cleaner with a terminal UI.</strong>
 </p>
 
 <p align="center">
   <a href="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml"><img src="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="https://github.com/aimannly/file-cleaner/releases/latest"><img src="https://img.shields.io/github/v/release/aimannly/file-cleaner?display_name=tag" alt="Latest release"></a>
-  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.3"><img src="https://img.shields.io/badge/version-1.2.3-blue.svg" alt="Version 1.2.3"></a>
+  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.4"><img src="https://img.shields.io/badge/version-1.2.4-blue.svg" alt="Version 1.2.4"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.12%2B-blue.svg" alt="Python 3.12 or newer"></a>
   <img src="https://img.shields.io/badge/platform-Windows-0078D6.svg" alt="Windows">
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.id.md">Bahasa Indonesia</a>
+  <strong>English</strong> ·
+  <a href="README.id.md">Bahasa Indonesia</a> ·
+  <a href="README.vi.md">Tiếng Việt</a> ·
+  <a href="README.fr.md">Français</a> ·
+  <a href="README.es.md">Español</a> ·
+  <a href="README.ko.md">한국어</a>
 </p>
 
 <p align="center">
@@ -23,18 +28,18 @@
 
 File Cleaner is a Windows cleanup tool built with Python and
 [Textual](https://textual.textualize.io/). It removes temporary files, caches,
-and logs, uninstalls programs through validated commands, cleans up what
-uninstallers leave behind, and finds orphaned services and scheduled tasks —
-with a dry-run, explicit confirmations, System Restore points, and reports that
-never pretend a failure was a success.
+and logs; uninstalls programs through validated commands; cleans up what
+uninstallers leave behind; and finds orphaned services and scheduled tasks.
+Every destructive action is guarded by a dry-run, explicit confirmation,
+System Restore points, and reports that never present a failure as a success.
 
 > [!WARNING]
-> File Cleaner deletes files and registry keys. Start with a dry-run and read
-> the summary. Deletion is permanent.
+> File Cleaner deletes files and registry keys permanently. Start with a
+> dry-run, read the summary carefully, and keep backups of anything important.
 
 ## Table of contents
 
-- [What's new in v1.2.3](#whats-new-in-v123)
+- [What's new in v1.2.4](#whats-new-in-v124)
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Requirements](#requirements)
@@ -54,64 +59,67 @@ never pretend a failure was a success.
 - [Contributing](#contributing)
 - [License](#license)
 
-## What's new in v1.2.3
+## What's new in v1.2.4
 
-Version 1.2.3 is a safety and portability patch:
+Version 1.2.4 is a safety-hardening release:
 
-- **Quit stays blocked behind dialogs.** Quitting now checks the whole screen
-  stack, so a modal opened over a running cleanup can no longer bypass the
-  exit guard.
-- **The small-terminal overlay always clears.** Resizing the terminal back to
-  at least 60x20 removes the "terminal too small" overlay even if another
-  modal was opened above it, while keeping that modal open.
-- **Non-Windows imports work.** `winreg` is imported optionally, so
-  `file-cleaner --version` and module imports work outside Windows; registry
-  operations still fail loudly as unavailable.
-- **No PATH fallback for restore points.** If `powershell.exe` is missing under
-  `%SystemRoot%`, restore-point creation fails with a clear error instead of
-  searching `PATH`.
-- **Deterministic leftover scheduling.** Files queued for reboot deletion are
-  ordered case-insensitively, so the same files are scheduled in the same order
-  on every filesystem.
+- **Catroot2 aborts when the service will not stop.** If `cryptsvc` exists but
+  cannot be stopped or queried, the `catroot2` rename is cancelled with a clear
+  error; services stopped by the run are still restored.
+- **Explorer cache deletion is fail-closed.** If Explorer is running and cannot
+  be closed, no cache files are deleted; the option fails instead of producing
+  partial results.
+- **Nested PyInstaller runtimes are protected.** The running `_MEIPASS` bundle
+  is checked at every node of recursive removal, so a `_MEI...` folder nested
+  below the target is never deleted.
+- **Fewer false orphan positives.** Services and tasks are treated as orphans
+  only when their executable is definitely missing; access errors, offline
+  drives, and unresolved account-specific variables are skipped as
+  unverifiable instead of being offered for deletion.
+- **System roots are not catalog targets.** Exact matches for Windows, Program
+  Files, and ProgramData are rejected by `check_catalog_target()`; legitimate
+  subfolders remain allowed.
+- **Clearer profile-folder documentation.** The Custom Folder rules for profile
+  subfolders are now documented accurately; behavior is unchanged.
 
-The standalone executable and release archive are built from tag `v1.2.3`, and
+The standalone executable and release archive are built from tag `v1.2.4`, and
 the archive contains only `FileCleaner.exe`.
 
 ## Features
 
 **Cleanup**
 
-- **52 reviewed targets across 8 categories** with 4 presets for common cases.
+- **52 reviewed targets across 8 categories**, with 4 presets for common cases.
 - **Dry-run first.** Press `D` to see exactly what would be removed without
-  touching a file.
+  touching a single file.
 - **No accidental deletion.** A real run requires an explicit acknowledgement,
   and advanced options require a typed confirmation token.
 - **System Restore points** are created and verified before destructive work.
   If creation fails, cleanup stops unless you explicitly accept the risk.
-- **Custom folders** are validated before use: absolute paths only, no
-  wildcards, no `..`, no UNC paths, no protected system or profile folders, and
-  no junction/symlink chains.
+- **Validated custom folders.** Absolute paths only, no wildcards, no `..`, no
+  UNC paths, no protected system or profile folders, and no junction/symlink
+  chains.
 - **Selection profiles** save and restore your selection; folders are
   re-validated when a profile is loaded.
-- **Read-only size scan** before a run, plus free-space changes in the result.
+- **Read-only size scan** before a run, plus free-space changes in the results.
 - **Honest reports** in TXT, CSV, JSON, and standalone HTML.
 
 **Programs, leftovers, and orphans**
 
 - **Installed-programs browser** (`U`) for registry and Appx entries, with
-  filter, refresh, and a dry-run uninstall preview.
+  filtering, refresh, and a dry-run uninstall preview.
 - **Validated uninstall commands.** `UninstallString` is parsed into an argument
-  vector with Windows quoting rules — no shell — and MSI commands are normalized
-  to `msiexec /x {GUID}`.
+  vector using Windows quoting rules — without a shell — and MSI commands are
+  normalized to `msiexec /x {GUID}`.
 - **Leftover cleanup** after an uninstall: install folders and the uninstall
   registry key, with a `.reg` backup before any key is deleted.
-- **Best-effort 3-pass shredding** for leftover files, with the limitations
+- **Best-effort 3-pass shredding** for leftover files, with its limitations
   stated in the UI.
-- **Schedule deletion at the next restart** through `MoveFileExW` for files that
-  are still locked.
+- **Delete on next restart** through `MoveFileExW` for files that are still
+  locked.
 - **Orphaned services and tasks** (`O`): services and scheduled tasks whose
-  target executable is missing, cleaned up with `.reg`/`.xml` backups and
-  post-delete verification.
+  target executable is definitely missing, cleaned up with `.reg`/`.xml`
+  backups and post-delete verification. Unverifiable targets are skipped.
 - **Backup before delete.** Every destructive step exports its registry key or
   task XML first and aborts before the first deletion if a backup fails.
 
@@ -119,7 +127,7 @@ the archive contains only `FileCleaner.exe`.
 
 - **Themes** with live preview.
 - **Indonesian and English** interface (`L`).
-- **Help overlay** (`?`) that lists every shortcut.
+- **Help overlay** (`?`) listing every shortcut.
 - **Minimum-size guard** with a readable message below 60x20 cells.
 
 ## Screenshots
@@ -128,14 +136,15 @@ the archive contains only `FileCleaner.exe`.
 | --- | --- | --- |
 | ![Main screen](images/01-main-100x30.png) | ![Theme picker](images/02-theme-picker-100x30.png) | ![Custom folders](images/03-custom-folders-100x30.png) |
 
-| Run summary | Active-run confirmation | Main (60x20) | Too small (50x16) |
+| Dry-run summary | Active-run confirmation | Main (60x20) | Too small (50x16) |
 | --- | --- | --- | --- |
-| ![Run summary](images/04-run-summary-100x30.png) | ![Active-run confirmation](images/05-active-confirm-100x30.png) | ![Main at 60x20](images/06-main-60x20.png) | ![Terminal too small](images/07-too-small-50x16.png) |
+| ![Dry-run summary](images/04-run-summary-100x30.png) | ![Active-run confirmation](images/05-active-confirm-100x30.png) | ![Main at 60x20](images/06-main-60x20.png) | ![Terminal too small](images/07-too-small-50x16.png) |
 
 ## Requirements
 
 - Windows 10 or 11.
-- A terminal of at least 60x20 cells; the UI shows a blocking message below that.
+- A terminal of at least 60x20 cells; the UI shows a blocking message below
+  that size.
 - **Standalone executable:** no Python installation required.
 - **From source:** Python 3.12 or newer and `textual` (installed automatically).
 - **Administrator access** is recommended for system-wide targets, program
@@ -147,14 +156,14 @@ the archive contains only `FileCleaner.exe`.
 
 ### Standalone executable
 
-1. Open the [v1.2.3 release](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.3)
+1. Open the [v1.2.4 release](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.4)
    (or the [latest release](https://github.com/aimannly/file-cleaner/releases/latest)).
 2. Download `FileCleaner-windows-x64.zip` and extract `FileCleaner.exe`.
 3. Run it from Windows Terminal, PowerShell, or another terminal.
 
-The current release is v1.2.3; run `FileCleaner.exe --version` to confirm. The
-archive contains only the executable (about 14 MB). It is unsigned, so
-Windows SmartScreen may warn on first launch: choose **More info → Run anyway**.
+The current release is v1.2.4; run `FileCleaner.exe --version` to confirm. The
+archive contains only the executable (about 14 MB). It is unsigned, so Windows
+SmartScreen may warn on first launch: choose **More info → Run anyway**.
 
 ### From source
 
@@ -307,7 +316,10 @@ remove, then:
 ### Orphaned services and tasks
 
 Press `O` to scan services and scheduled tasks whose target executable (or, for
-shared `svchost` services, whose service DLL) is missing. The scan is read-only.
+shared `svchost` services, whose service DLL) is definitely missing. The scan
+is read-only. Targets that cannot be verified — due to access errors, offline
+drives, or unresolved account-specific variables — are skipped instead of being
+listed as orphans.
 
 Selected items are backed up before deletion: a `.reg` export for a service key
 and task XML for a scheduled task. If one backup fails, no item is deleted.
@@ -334,6 +346,10 @@ succeed.
   were already stopped; a missing service is only a warning.
 - Reparse points (junctions/symlinks) are removed as links and never followed,
   so they cannot redirect a delete elsewhere.
+- Recursive removal checks every node against the running PyInstaller runtime,
+  so the app cannot delete its own active files.
+- Exact Windows, Program Files, and ProgramData roots are rejected as catalog
+  targets; valid subfolders remain allowed.
 - Read-only files get one permission retry, like PowerShell's `-Force`.
 - User-supplied folder paths are never interpolated into a shell command.
 - Tests use temporary folders and fake system/service/restore-point providers;
@@ -434,7 +450,7 @@ filecleaner/
   system.py             Windows API behind an injectable interface
   ui/                   Textual screens, dialogs, help, themes, TCSS
 tests/                  Pytest suite (fixtures and fakes only)
-images/                 Screenshots (PNG) and editable sources (SVG)
+images/                 README screenshots (PNG)
 ```
 
 ## Limitations

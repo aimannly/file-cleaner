@@ -428,7 +428,7 @@ def test_explorer_cache_restart_failure_is_failed(
     assert not target.exists()
 
 
-def test_explorer_cache_stop_failure_is_failed_and_does_not_start(
+def test_explorer_cache_stop_failure_aborts_deletion_and_does_not_start(
     tmp_path: Path, env: Environment
 ) -> None:
     target = tmp_path / "iconcache_1.db"
@@ -441,8 +441,10 @@ def test_explorer_cache_stop_failure_is_failed_and_does_not_start(
 
     assert result.outcome is Outcome.FAILED
     assert "locked" in result.errors[0]
+    assert result.message_key == "msg_explorer_close_fmt"
+    assert result.message_args == ("locked",)
     assert env.system.explorer_calls == ["running"]
-    assert not target.exists()
+    assert target.exists()
 
 
 def _make_junction(link: Path, target: Path) -> None:
@@ -583,6 +585,28 @@ def test_catroot2_missing_is_skipped(tmp_path: Path, env: Environment) -> None:
 
     assert result.outcome is Outcome.SKIPPED
     assert result.message_key == "msg_folder_missing_fmt"
+
+
+def test_catroot2_stop_failure_aborts_rename(
+    tmp_path: Path, env: Environment
+) -> None:
+    folder = tmp_path / "catroot2"
+    folder.mkdir()
+    env.system.catroot2 = str(folder)
+    env.services.running.add("cryptsvc")
+    env.services.stop_errors["cryptsvc"] = "Access denied"
+
+    result = run_system_option(make_option(OperationKind.CATROOT2), RunMode.REAL, env)
+
+    assert result.outcome is Outcome.FAILED
+    assert result.message_key == "msg_catroot2_stop_failed_fmt"
+    assert result.message_args == ("Access denied",)
+    assert any("Access denied" in error for error in result.errors)
+    assert folder.is_dir()
+    assert not [
+        path for path in tmp_path.iterdir() if path.name.startswith("catroot2.old_")
+    ]
+    assert env.services.calls == [("stop", "cryptsvc")]
 
 
 def test_catroot2_rename_failure_is_reported_and_service_resumed(

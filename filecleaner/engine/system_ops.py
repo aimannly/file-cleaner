@@ -439,19 +439,26 @@ def _explorer(
 
     stats = RemovalStats()
     stopped = False
+    stop_failed = False
+    stop_error = ""
     try:
         if api.explorer_running():
             try:
                 api.stop_explorer()
                 stopped = True
             except Exception as exc:
+                stop_failed = True
+                stop_error = str(exc) or exc.__class__.__name__
                 stats.add_error(f"explorer: {exc}")
-        for path in paths:
-            check = safety.check_catalog_target(path)
-            if not check.ok:
-                stats.add_error(f"{path}: {check.error_key}")
-                continue
-            stats.merge(remove(check.path or path, dry_run=False))
+        # Explorer still holds the cache files; deleting them now would only
+        # produce partial, misleading results.
+        if not stop_failed:
+            for path in paths:
+                check = safety.check_catalog_target(path)
+                if not check.ok:
+                    stats.add_error(f"{path}: {check.error_key}")
+                    continue
+                stats.merge(remove(check.path or path, dry_run=False))
     finally:
         if stopped:
             try:
@@ -467,6 +474,8 @@ def _explorer(
         bytes=stats.bytes,
         failed=stats.failed,
         errors=tuple(stats.errors),
+        message_key="msg_explorer_close_fmt" if stop_failed else None,
+        message_args=(stop_error,) if stop_failed else (),
     )
 
 
@@ -561,23 +570,33 @@ def _catroot2(
     controller = env.service_controller()
     states = suspend(("cryptsvc",), controller)
     warnings: list[str] = []
+    errors: list[str] = []
+    stop_failed = False
+    stop_error = ""
     for state in states:
         if state.error is None:
             continue
         if state.existed:
-            warnings.append(f"cryptsvc: {state.error}")
+            stop_failed = True
+            stop_error = state.error
+            errors.append(f"{state.name}: {state.error}")
         else:
-            warnings.append("cryptsvc: service not found")
+            warnings.append(f"{state.name}: service not found")
 
-    errors: list[str] = []
     directory = os.path.dirname(path)
     outcome = Outcome.OK
     message_key = "msg_catroot2_ok_fmt"
     message_args: tuple[str, ...] = ()
     try:
-        new_name = _next_catroot_name(directory)
-        api.rename_path(path, os.path.join(directory, new_name))
-        message_args = (new_name,)
+        # Renaming while cryptsvc still runs risks corrupting the update cache.
+        if stop_failed:
+            outcome = Outcome.FAILED
+            message_key = "msg_catroot2_stop_failed_fmt"
+            message_args = (stop_error,)
+        else:
+            new_name = _next_catroot_name(directory)
+            api.rename_path(path, os.path.join(directory, new_name))
+            message_args = (new_name,)
     except (OSError, SystemCallError) as exc:
         outcome = Outcome.FAILED
         message_key = "msg_catroot2_failed_fmt"

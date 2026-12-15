@@ -28,7 +28,10 @@ _FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 CONTROL_CHARS = re.compile(r"[\x00-\x1f]")
 _WILDCARD_CHARS = re.compile(r"[*?]")
 _TRAVERSAL = re.compile(r"(^|[\\/])\.\.([\\/]|$)")
-# Profile folders whose whole tree is off-limits as a cleanup target.
+# Profile folders protected as exact Custom Folder targets; their subfolders
+# (for example ``Downloads\cache``) stay allowed because ``_protected_reason``
+# compares exact paths for ``profile_dirs()``. Leftover validation treats these
+# subtrees as fully off-limits (see ``check_leftover_path``).
 _PROFILE_TREES = (
     "Desktop",
     "Documents",
@@ -299,6 +302,9 @@ def check_catalog_target(raw: str) -> PathCheck:
     if is_drive_root(full):
         return _failure("err_root_drive")
     target = _key(full)
+    for root in system_roots():
+        if target == _key(root):
+            return _failure("err_system_path_fmt", root)
     for item in profile_dirs():
         if target == _key(item):
             return _failure("err_profile_path_fmt", item)
