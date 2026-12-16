@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml"><img src="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml/badge.svg?branch=main" alt="Status CI"></a>
   <a href="https://github.com/aimannly/file-cleaner/releases/latest"><img src="https://img.shields.io/github/v/release/aimannly/file-cleaner?display_name=tag" alt="Rilis terbaru"></a>
-  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.4"><img src="https://img.shields.io/badge/version-1.2.4-blue.svg" alt="Versi 1.2.4"></a>
+  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.5"><img src="https://img.shields.io/badge/version-1.2.5-blue.svg" alt="Versi 1.2.5"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Lisensi MIT"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.12%2B-blue.svg" alt="Python 3.12 atau lebih baru"></a>
   <img src="https://img.shields.io/badge/platform-Windows-0078D6.svg" alt="Windows">
@@ -40,7 +40,7 @@ tidak pernah menyajikan kegagalan sebagai keberhasilan.
 
 ## Daftar isi
 
-- [Apa yang baru di v1.2.4](#apa-yang-baru-di-v124)
+- [Apa yang baru di v1.2.5](#apa-yang-baru-di-v125)
 - [Fitur](#fitur)
 - [Tangkapan layar](#tangkapan-layar)
 - [Persyaratan](#persyaratan)
@@ -60,31 +60,20 @@ tidak pernah menyajikan kegagalan sebagai keberhasilan.
 - [Kontribusi](#kontribusi)
 - [Lisensi](#lisensi)
 
-## Apa yang baru di v1.2.4
+## Apa yang baru di v1.2.5
 
-Versi 1.2.4 adalah rilis pengerasan keamanan:
+Versi 1.2.5 menyempurnakan deteksi orphan:
 
-- **Catroot2 dibatalkan saat service gagal dihentikan.** Jika `cryptsvc` ada
-  tetapi tidak bisa dihentikan atau dicek statusnya, rename `catroot2`
-  dibatalkan dengan error yang jelas; service yang sempat dihentikan tetap
-  dipulihkan.
-- **Penghapusan cache Explorer bersifat fail-closed.** Jika Explorer berjalan
-  dan tidak bisa ditutup, tidak ada file cache yang dihapus; opsi gagal alih-alih
-  menghasilkan hasil sebagian.
-- **Runtime PyInstaller bersarang dilindungi.** Bundle `_MEIPASS` yang sedang
-  berjalan diperiksa di setiap node penghapusan rekursif, sehingga folder
-  `_MEI...` yang bersarang di bawah target tidak pernah dihapus.
-- **Lebih sedikit false positive orphan.** Service dan task dianggap orphan
-  hanya jika executable-nya benar-benar hilang; error akses, drive offline, dan
-  variabel akun-spesifik yang tidak terselesaikan dilewati sebagai tidak bisa
-  diverifikasi alih-alih ditawarkan untuk dihapus.
-- **Root sistem bukan target katalog.** Kecocokan persis untuk Windows, Program
-  Files, dan ProgramData ditolak oleh `check_catalog_target()`; subfolder yang
-  sah tetap diizinkan.
-- **Dokumentasi folder profil lebih jelas.** Aturan Custom Folder untuk subfolder
-  profil kini didokumentasikan dengan akurat; perilakunya tidak berubah.
+- **Drive offline tidak dilaporkan sebagai hilang.** Sebelum executable yang
+  hilang diterima sebagai orphan, File Cleaner memastikan root volume-nya masih
+  tersedia. USB yang dicabut atau share jaringan yang terputus kini diperlakukan
+  sebagai tidak bisa diverifikasi dan dilewati, bukan ditawarkan untuk dihapus.
+- **Seluruh pengerasan v1.2.4 tetap disertakan:** penanganan Catroot2 dan
+  Explorer yang fail-closed, perlindungan runtime PyInstaller per node,
+  verifikasi orphan yang lebih aman, penolakan root sistem yang persis, dan
+  aturan folder profil yang lebih jelas.
 
-Executable mandiri dan arsip rilis dibangun dari tag `v1.2.4`, dan arsipnya
+Executable mandiri dan arsip rilis dibangun dari tag `v1.2.5`, dan arsipnya
 hanya berisi `FileCleaner.exe`.
 
 ## Fitur
@@ -163,12 +152,12 @@ hanya berisi `FileCleaner.exe`.
 
 ### Executable mandiri
 
-1. Buka [rilis v1.2.4](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.4)
+1. Buka [rilis v1.2.5](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.5)
    (atau [rilis terbaru](https://github.com/aimannly/file-cleaner/releases/latest)).
 2. Unduh `FileCleaner-windows-x64.zip` dan ekstrak `FileCleaner.exe`.
 3. Jalankan dari Windows Terminal, PowerShell, atau terminal lain.
 
-Rilis saat ini adalah v1.2.4; jalankan `FileCleaner.exe --version` untuk
+Rilis saat ini adalah v1.2.5; jalankan `FileCleaner.exe --version` untuk
 memastikannya. Arsip hanya berisi executable (sekitar 14 MB). File ini belum
 ditandatangani, jadi Windows SmartScreen mungkin memperingatkan saat pertama
 dijalankan: pilih **More info → Run anyway**.

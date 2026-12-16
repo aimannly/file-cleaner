@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml"><img src="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI 상태"></a>
   <a href="https://github.com/aimannly/file-cleaner/releases/latest"><img src="https://img.shields.io/github/v/release/aimannly/file-cleaner?display_name=tag" alt="최신 릴리스"></a>
-  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.4"><img src="https://img.shields.io/badge/version-1.2.4-blue.svg" alt="버전 1.2.4"></a>
+  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.5"><img src="https://img.shields.io/badge/version-1.2.5-blue.svg" alt="버전 1.2.5"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT 라이선스"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.12%2B-blue.svg" alt="Python 3.12 이상"></a>
   <img src="https://img.shields.io/badge/platform-Windows-0078D6.svg" alt="Windows">
@@ -38,7 +38,7 @@ File Cleaner는 Python과 [Textual](https://textual.textualize.io/)로 만든 Wi
 
 ## 목차
 
-- [v1.2.4의 새로운 점](#v124의-새로운-점)
+- [v1.2.5의 새로운 점](#v125의-새로운-점)
 - [기능](#기능)
 - [스크린샷](#스크린샷)
 - [요구 사항](#요구-사항)
@@ -58,29 +58,19 @@ File Cleaner는 Python과 [Textual](https://textual.textualize.io/)로 만든 Wi
 - [기여](#기여)
 - [라이선스](#라이선스)
 
-## v1.2.4의 새로운 점
+## v1.2.5의 새로운 점
 
-버전 1.2.4는 보안 강화 릴리스입니다.
+버전 1.2.5는 고아 항목 탐지를 개선합니다.
 
-- **서비스를 중지할 수 없으면 Catroot2 작업을 중단합니다.** `cryptsvc`가
-  존재하지만 중지하거나 상태를 조회할 수 없으면 `catroot2` 이름 변경이 명확한
-  오류와 함께 취소됩니다. 실행 중 중지된 서비스는 그대로 복원됩니다.
-- **Explorer 캐시 삭제는 fail-closed 방식입니다.** Explorer가 실행 중이고 닫을
-  수 없으면 캐시 파일을 하나도 삭제하지 않으며, 부분 결과를 만드는 대신 옵션이
-  실패합니다.
-- **중첩된 PyInstaller 런타임을 보호합니다.** 실행 중인 `_MEIPASS` 번들을 재귀
-  삭제의 모든 노드에서 확인하므로 대상 아래에 중첩된 `_MEI...` 폴더는 삭제되지
-  않습니다.
-- **고아 오탐을 줄였습니다.** 서비스와 작업은 실행 파일이 확실히 없을 때만
-  고아로 간주됩니다. 접근 오류, 오프라인 드라이브, 확인할 수 없는 계정별
-  환경 변수는 삭제 대상으로 제안되지 않고 검증 불가 항목으로 건너뜁니다.
-- **시스템 루트는 카탈로그 대상이 아닙니다.** Windows, Program Files,
-  ProgramData와 정확히 일치하는 경로는 `check_catalog_target()`에서 거부되며,
-  정상적인 하위 폴더는 계속 허용됩니다.
-- **프로필 폴더 문서가 더 명확해졌습니다.** 프로필 하위 폴더에 대한 Custom
-  Folder 규칙이 정확히 문서화되었으며 동작은 변경되지 않았습니다.
+- **오프라인 드라이브를 누락으로 보고하지 않습니다.** 실행 파일이 없다는
+  이유로 고아 항목으로 인정하기 전에 File Cleaner는 해당 볼륨 루트가 여전히
+  사용 가능한지 확인합니다. 분리된 USB 드라이브나 연결이 끊긴 네트워크
+  공유는 이제 검증 불가로 처리되어 삭제 대상으로 제안되지 않고 건너뜁니다.
+- **v1.2.4의 모든 강화 사항이 포함됩니다.** fail-closed 방식의 Catroot2 및
+  Explorer 처리, 노드별 PyInstaller 런타임 보호, 더 안전한 고아 검증, 시스템
+  루트의 정확한 거부, 명확해진 프로필 폴더 규칙이 포함됩니다.
 
-독립 실행 파일과 릴리스 아카이브는 `v1.2.4` 태그에서 빌드되며, 아카이브에는
+독립 실행 파일과 릴리스 아카이브는 `v1.2.5` 태그에서 빌드되며, 아카이브에는
 `FileCleaner.exe`만 포함됩니다.
 
 ## 기능
@@ -152,14 +142,14 @@ File Cleaner는 Python과 [Textual](https://textual.textualize.io/)로 만든 Wi
 
 ### 독립 실행 파일
 
-1. [v1.2.4 릴리스](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.4)
+1. [v1.2.5 릴리스](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.5)
    (또는 [최신 릴리스](https://github.com/aimannly/file-cleaner/releases/latest))를
    엽니다.
 2. `FileCleaner-windows-x64.zip`을 다운로드하고 `FileCleaner.exe`를 압축
    해제합니다.
 3. Windows Terminal, PowerShell 또는 다른 터미널에서 실행합니다.
 
-현재 릴리스는 v1.2.4입니다. `FileCleaner.exe --version`으로 확인하세요. 아카이브에는
+현재 릴리스는 v1.2.5입니다. `FileCleaner.exe --version`으로 확인하세요. 아카이브에는
 실행 파일만 들어 있으며(약 14 MB) 서명되지 않았으므로 Windows SmartScreen이 첫
 실행 시 경고할 수 있습니다. **More info → Run anyway**를 선택하세요.
 

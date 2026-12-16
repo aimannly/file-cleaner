@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml"><img src="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml/badge.svg?branch=main" alt="Trạng thái CI"></a>
   <a href="https://github.com/aimannly/file-cleaner/releases/latest"><img src="https://img.shields.io/github/v/release/aimannly/file-cleaner?display_name=tag" alt="Bản phát hành mới nhất"></a>
-  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.4"><img src="https://img.shields.io/badge/version-1.2.4-blue.svg" alt="Phiên bản 1.2.4"></a>
+  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.5"><img src="https://img.shields.io/badge/version-1.2.5-blue.svg" alt="Phiên bản 1.2.5"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Giấy phép MIT"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.12%2B-blue.svg" alt="Python 3.12 trở lên"></a>
   <img src="https://img.shields.io/badge/platform-Windows-0078D6.svg" alt="Windows">
@@ -39,7 +39,7 @@ point và báo cáo không bao giờ trình bày thất bại như thành công.
 
 ## Mục lục
 
-- [Có gì mới trong v1.2.4](#có-gì-mới-trong-v124)
+- [Có gì mới trong v1.2.5](#có-gì-mới-trong-v125)
 - [Tính năng](#tính-năng)
 - [Ảnh chụp màn hình](#ảnh-chụp-màn-hình)
 - [Yêu cầu](#yêu-cầu)
@@ -59,30 +59,20 @@ point và báo cáo không bao giờ trình bày thất bại như thành công.
 - [Đóng góp](#đóng-góp)
 - [Giấy phép](#giấy-phép)
 
-## Có gì mới trong v1.2.4
+## Có gì mới trong v1.2.5
 
-Phiên bản 1.2.4 là bản phát hành tăng cường an toàn:
+Phiên bản 1.2.5 tinh chỉnh khả năng phát hiện orphan:
 
-- **Catroot2 dừng lại khi service không thể dừng.** Nếu `cryptsvc` tồn tại
-  nhưng không thể dừng hoặc truy vấn, thao tác đổi tên `catroot2` bị hủy với
-  lỗi rõ ràng; các service đã dừng trong lượt chạy vẫn được khôi phục.
-- **Xóa bộ nhớ đệm Explorer theo nguyên tắc fail-closed.** Nếu Explorer đang
-  chạy và không thể đóng, không tệp bộ nhớ đệm nào bị xóa; tùy chọn sẽ thất bại
-  thay vì tạo kết quả dở dang.
-- **Bảo vệ runtime PyInstaller lồng nhau.** Gói `_MEIPASS` đang chạy được kiểm
-  tra tại mọi nút trong quá trình xóa đệ quy, vì vậy thư mục `_MEI...` nằm lồng
-  bên dưới mục tiêu không bao giờ bị xóa.
-- **Giảm dương tính giả với orphan.** Service và task chỉ được coi là orphan khi
-  tệp thực thi của chúng chắc chắn không tồn tại; lỗi truy cập, ổ đĩa ngoại tuyến
-  và biến môi trường dành riêng cho tài khoản không thể phân giải sẽ bị bỏ qua
-  vì không thể xác minh, thay vì được đưa ra để xóa.
-- **Thư mục gốc hệ thống không phải mục tiêu catalog.** Các đường dẫn trùng
-  khớp chính xác với Windows, Program Files và ProgramData bị từ chối bởi
-  `check_catalog_target()`; các thư mục con hợp lệ vẫn được phép.
-- **Tài liệu về thư mục hồ sơ rõ ràng hơn.** Quy tắc Custom Folder cho thư mục
-  con trong hồ sơ người dùng đã được ghi chú chính xác; hành vi không thay đổi.
+- **Ổ đĩa ngoại tuyến không bị báo là mất.** Trước khi chấp nhận một tệp thực
+  thi bị thiếu là orphan, File Cleaner kiểm tra root của ổ đĩa chứa nó vẫn còn
+  khả dụng. USB vừa rút hoặc share mạng bị ngắt giờ được coi là không thể xác
+  minh và bị bỏ qua thay vì được đưa ra để xóa.
+- **Toàn bộ bản vá v1.2.4 vẫn được bao gồm:** xử lý Catroot2 và Explorer theo
+  nguyên tắc fail-closed, bảo vệ runtime PyInstaller tại từng nút, xác minh
+  orphan an toàn hơn, từ chối chính xác thư mục gốc hệ thống và quy tắc thư mục
+  hồ sơ rõ ràng hơn.
 
-Tệp thực thi độc lập và kho lưu trữ phát hành được xây dựng từ thẻ `v1.2.4`, và
+Tệp thực thi độc lập và kho lưu trữ phát hành được xây dựng từ thẻ `v1.2.5`, và
 kho lưu trữ chỉ chứa `FileCleaner.exe`.
 
 ## Tính năng
@@ -158,12 +148,12 @@ kho lưu trữ chỉ chứa `FileCleaner.exe`.
 
 ### Tệp thực thi độc lập
 
-1. Mở [bản phát hành v1.2.4](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.4)
+1. Mở [bản phát hành v1.2.5](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.5)
    (hoặc [bản phát hành mới nhất](https://github.com/aimannly/file-cleaner/releases/latest)).
 2. Tải xuống `FileCleaner-windows-x64.zip` và giải nén `FileCleaner.exe`.
 3. Chạy từ Windows Terminal, PowerShell hoặc terminal khác.
 
-Bản phát hành hiện tại là v1.2.4; chạy `FileCleaner.exe --version` để xác nhận.
+Bản phát hành hiện tại là v1.2.5; chạy `FileCleaner.exe --version` để xác nhận.
 Kho lưu trữ chỉ chứa tệp thực thi (khoảng 14 MB). Tệp chưa được ký số nên
 Windows SmartScreen có thể cảnh báo lần đầu: chọn **More info → Run anyway**.
 

@@ -453,10 +453,25 @@ def _expand_machine_vars(text: str) -> str:
     return _ENV_VAR.sub(replace, text)
 
 
+def _volume_root(path: str) -> str:
+    drive, _tail = os.path.splitdrive(path)
+    return f"{drive}{os.sep}" if drive else ""
+
+
+def _volume_available(path: str) -> bool:
+    root = _volume_root(path)
+    return not root or os.path.exists(root)
+
+
 def _target_state(path: str) -> _TargetState:
     try:
         info = os.stat(path)
     except (FileNotFoundError, NotADirectoryError):
+        # A missing path on a detached USB drive or disconnected network share
+        # is not proof that its executable was deleted. Verify the volume root
+        # before accepting FileNotFoundError as MISSING.
+        if not _volume_available(path):
+            return _TargetState.UNKNOWN
         return _TargetState.MISSING
     except (OSError, ValueError):
         return _TargetState.UNKNOWN

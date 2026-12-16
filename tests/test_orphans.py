@@ -215,6 +215,32 @@ def test_scan_skips_unreadable_service_target_as_unknown(
     ]
 
 
+def test_scan_skips_target_on_unavailable_drive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    missing = tmp_path / "gone" / "svc.exe"
+    drive, _tail = os.path.splitdrive(str(missing))
+    if not drive:
+        pytest.skip("drive roots are only meaningful on Windows")
+    root = drive + os.sep
+    real_exists = os.path.exists
+
+    def guarded_exists(path) -> bool:
+        if os.path.normcase(str(path)) == os.path.normcase(root):
+            return False
+        return real_exists(path)
+
+    monkeypatch.setattr("filecleaner.orphans.os.path.exists", guarded_exists)
+    fake = _fake(services=(_service("OfflineSvc", str(missing)),))
+
+    scan = scan_orphans(fake)
+
+    assert scan.candidates == ()
+    assert [(skip.name, skip.reason_key) for skip in scan.skipped] == [
+        ("OfflineSvc", "orphans_skip_target")
+    ]
+
+
 def test_scan_skips_task_when_any_command_is_unreadable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

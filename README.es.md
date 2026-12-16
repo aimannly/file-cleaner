@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml"><img src="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml/badge.svg?branch=main" alt="Estado de CI"></a>
   <a href="https://github.com/aimannly/file-cleaner/releases/latest"><img src="https://img.shields.io/github/v/release/aimannly/file-cleaner?display_name=tag" alt="Última versión"></a>
-  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.4"><img src="https://img.shields.io/badge/version-1.2.4-blue.svg" alt="Versión 1.2.4"></a>
+  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.5"><img src="https://img.shields.io/badge/version-1.2.5-blue.svg" alt="Versión 1.2.5"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Licencia MIT"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.12%2B-blue.svg" alt="Python 3.12 o superior"></a>
   <img src="https://img.shields.io/badge/platform-Windows-0078D6.svg" alt="Windows">
@@ -41,7 +41,7 @@ fallo como un éxito.
 
 ## Tabla de contenido
 
-- [Novedades de la v1.2.4](#novedades-de-la-v124)
+- [Novedades de la v1.2.5](#novedades-de-la-v125)
 - [Características](#características)
 - [Capturas de pantalla](#capturas-de-pantalla)
 - [Requisitos](#requisitos)
@@ -61,33 +61,22 @@ fallo como un éxito.
 - [Contribución](#contribución)
 - [Licencia](#licencia)
 
-## Novedades de la v1.2.4
+## Novedades de la v1.2.5
 
-La versión 1.2.4 es una actualización de refuerzo de seguridad:
+La versión 1.2.5 perfecciona la detección de huérfanos:
 
-- **Catroot2 se cancela si el servicio no se detiene.** Si `cryptsvc` existe pero
-  no puede detenerse ni consultarse, el renombrado de `catroot2` se cancela con
-  un error claro; los servicios detenidos durante la ejecución igualmente se
-  restauran.
-- **La eliminación de caché de Explorer es fail-closed.** Si Explorer está en
-  ejecución y no puede cerrarse, no se elimina ningún archivo de caché; la opción
-  falla en lugar de producir resultados parciales.
-- **Los runtimes anidados de PyInstaller están protegidos.** El paquete
-  `_MEIPASS` en ejecución se comprueba en cada nodo de la eliminación recursiva,
-  por lo que una carpeta `_MEI...` anidada bajo el objetivo nunca se elimina.
-- **Menos falsos positivos de huérfanos.** Los servicios y tareas solo se tratan
-  como huérfanos cuando su ejecutable falta con certeza; los errores de acceso,
-  las unidades sin conexión y las variables exclusivas de la cuenta sin resolver
-  se omiten por no poder verificarse en lugar de ofrecerse para eliminación.
-- **Las raíces del sistema no son objetivos del catálogo.** Las coincidencias
-  exactas de Windows, Program Files y ProgramData son rechazadas por
-  `check_catalog_target()`; las subcarpetas legítimas siguen permitidas.
-- **Documentación más clara de carpetas de perfil.** Las reglas de Custom Folder
-  para subcarpetas de perfil están ahora documentadas con precisión; el
-  comportamiento no cambia.
+- **Las unidades sin conexión no se informan como ausentes.** Antes de aceptar
+  un ejecutable ausente como huérfano, File Cleaner verifica que la raíz de su
+  volumen siga disponible. Una unidad USB desconectada o un recurso de red
+  desconectado ahora se trata como no verificable y se omite en lugar de
+  ofrecerse para eliminación.
+- **Se incluye todo el refuerzo de la v1.2.4:** manejo fail-closed de Catroot2 y
+  Explorer, protección del runtime de PyInstaller en cada nodo, verificación más
+  segura de huérfanos, rechazo exacto de raíces del sistema y reglas más claras
+  de carpetas de perfil.
 
 El ejecutable independiente y el archivo de la versión se compilan desde la
-etiqueta `v1.2.4`, y el archivo solo contiene `FileCleaner.exe`.
+etiqueta `v1.2.5`, y el archivo solo contiene `FileCleaner.exe`.
 
 ## Características
 
@@ -167,12 +156,12 @@ etiqueta `v1.2.4`, y el archivo solo contiene `FileCleaner.exe`.
 
 ### Ejecutable independiente
 
-1. Abre la [versión v1.2.4](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.4)
+1. Abre la [versión v1.2.5](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.5)
    (o la [última versión](https://github.com/aimannly/file-cleaner/releases/latest)).
 2. Descarga `FileCleaner-windows-x64.zip` y extrae `FileCleaner.exe`.
 3. Ejecútalo desde Windows Terminal, PowerShell u otra terminal.
 
-La versión actual es v1.2.4; ejecuta `FileCleaner.exe --version` para
+La versión actual es v1.2.5; ejecuta `FileCleaner.exe --version` para
 confirmarlo. El archivo solo contiene el ejecutable (unos 14 MB). No está
 firmado, por lo que Windows SmartScreen puede advertir en el primer inicio:
 elige **More info → Run anyway**.

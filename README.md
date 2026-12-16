@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml"><img src="https://github.com/aimannly/file-cleaner/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="https://github.com/aimannly/file-cleaner/releases/latest"><img src="https://img.shields.io/github/v/release/aimannly/file-cleaner?display_name=tag" alt="Latest release"></a>
-  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.4"><img src="https://img.shields.io/badge/version-1.2.4-blue.svg" alt="Version 1.2.4"></a>
+  <a href="https://github.com/aimannly/file-cleaner/releases/tag/v1.2.5"><img src="https://img.shields.io/badge/version-1.2.5-blue.svg" alt="Version 1.2.5"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.12%2B-blue.svg" alt="Python 3.12 or newer"></a>
   <img src="https://img.shields.io/badge/platform-Windows-0078D6.svg" alt="Windows">
@@ -39,7 +39,7 @@ System Restore points, and reports that never present a failure as a success.
 
 ## Table of contents
 
-- [What's new in v1.2.4](#whats-new-in-v124)
+- [What's new in v1.2.5](#whats-new-in-v125)
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Requirements](#requirements)
@@ -59,30 +59,19 @@ System Restore points, and reports that never present a failure as a success.
 - [Contributing](#contributing)
 - [License](#license)
 
-## What's new in v1.2.4
+## What's new in v1.2.5
 
-Version 1.2.4 is a safety-hardening release:
+Version 1.2.5 refines orphan detection:
 
-- **Catroot2 aborts when the service will not stop.** If `cryptsvc` exists but
-  cannot be stopped or queried, the `catroot2` rename is cancelled with a clear
-  error; services stopped by the run are still restored.
-- **Explorer cache deletion is fail-closed.** If Explorer is running and cannot
-  be closed, no cache files are deleted; the option fails instead of producing
-  partial results.
-- **Nested PyInstaller runtimes are protected.** The running `_MEIPASS` bundle
-  is checked at every node of recursive removal, so a `_MEI...` folder nested
-  below the target is never deleted.
-- **Fewer false orphan positives.** Services and tasks are treated as orphans
-  only when their executable is definitely missing; access errors, offline
-  drives, and unresolved account-specific variables are skipped as
-  unverifiable instead of being offered for deletion.
-- **System roots are not catalog targets.** Exact matches for Windows, Program
-  Files, and ProgramData are rejected by `check_catalog_target()`; legitimate
-  subfolders remain allowed.
-- **Clearer profile-folder documentation.** The Custom Folder rules for profile
-  subfolders are now documented accurately; behavior is unchanged.
+- **Offline drives are not reported as missing.** Before a missing executable is
+  accepted as an orphan, File Cleaner verifies that its volume root is still
+  available. A detached USB drive or disconnected network share is now treated
+  as unverifiable and skipped instead of being offered for deletion.
+- **All v1.2.4 hardening is included:** fail-closed Catroot2 and Explorer
+  handling, per-node PyInstaller runtime protection, safer orphan verification,
+  exact system-root rejection, and the clarified profile-folder rules.
 
-The standalone executable and release archive are built from tag `v1.2.4`, and
+The standalone executable and release archive are built from tag `v1.2.5`, and
 the archive contains only `FileCleaner.exe`.
 
 ## Features
@@ -156,12 +145,12 @@ the archive contains only `FileCleaner.exe`.
 
 ### Standalone executable
 
-1. Open the [v1.2.4 release](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.4)
+1. Open the [v1.2.5 release](https://github.com/aimannly/file-cleaner/releases/tag/v1.2.5)
    (or the [latest release](https://github.com/aimannly/file-cleaner/releases/latest)).
 2. Download `FileCleaner-windows-x64.zip` and extract `FileCleaner.exe`.
 3. Run it from Windows Terminal, PowerShell, or another terminal.
 
-The current release is v1.2.4; run `FileCleaner.exe --version` to confirm. The
+The current release is v1.2.5; run `FileCleaner.exe --version` to confirm. The
 archive contains only the executable (about 14 MB). It is unsigned, so Windows
 SmartScreen may warn on first launch: choose **More info → Run anyway**.
 
